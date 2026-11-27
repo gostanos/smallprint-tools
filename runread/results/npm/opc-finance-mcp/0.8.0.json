@@ -1,0 +1,1450 @@
+{
+  "format": "smallprint-runread/1",
+  "registry": "npm",
+  "name": "opc-finance-mcp",
+  "version": "0.8.0",
+  "integrity": {
+    "dist": "sha512-kXyqfxs1loBHH23Rn4pGtVThImqZwQFqGFmEd2jim9tTjjAHWW6ykIjhu3P001mSfTeqXX3noc7Y9wZjbTNCUw==",
+    "installed": "sha512-kXyqfxs1loBHH23Rn4pGtVThImqZwQFqGFmEd2jim9tTjjAHWW6ykIjhu3P001mSfTeqXX3noc7Y9wZjbTNCUw=="
+  },
+  "bin": "node_modules/opc-finance-mcp/src/index.js",
+  "main": "src/index.js",
+  "resolved": {
+    "zod": "3.25.76",
+    "sdk": "1.32.2",
+    "ajv": "8.20.0",
+    "typebox": null
+  },
+  "installScriptsRan": false,
+  "envNames": [],
+  "args": [],
+  "run": {
+    "host": "es-backend",
+    "container": "podman",
+    "image": "docker.io/library/node:22-bookworm-slim",
+    "node": "v22.23.5",
+    "sdk": "1.32.1",
+    "at": "2026-11-26T19:15:00.228Z"
+  },
+  "status": "tools",
+  "tools": [
+    {
+      "name": "finance_whoami",
+      "description": "确认这个 Token 是谁的、能访问哪些账套、有哪些权限。任何操作前不确定就用它探路。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      }
+    },
+    {
+      "name": "finance_list_periods",
+      "description": "返回每个期间的凭证数与状态（未结账/已结账/已申报）。要记账前先看目标期间是不是开着 —— 已结账/已申报的期间不能直接改，只能红冲。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "year": {
+            "type": "string",
+            "description": "只看某年，如 2026；不传返回全部（倒序）"
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 120,
+            "description": "最多返回几个期间，默认 24"
+          }
+        },
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      }
+    },
+    {
+      "name": "finance_close_period",
+      "description": "⚠️ 会锁期间。结账后该期间的凭证不能再改，只能红冲；也会存一份报表快照供日后核对。后端会先校验全账借贷平衡与资产负债表平衡，不平直接拒绝 —— 被拒不是权限问题，是账确实没平。结账不可逆到「再开」为止（用 finance_reopen_period），调用前必须跟用户确认期间。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "period": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}$",
+            "description": "要结账的期间，如 2026-10"
+          },
+          "note": {
+            "type": "string",
+            "description": "结账备注，比如「本月凭证已全部入账」"
+          }
+        },
+        "required": [
+          "period"
+        ],
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      }
+    },
+    {
+      "name": "finance_reopen_period",
+      "description": "⚠️ 会解锁期间，之后报表数字就能被改动。必须写原因（至少 2 个字），原因会进期间操作日志。若后面还有已结账/已申报的期间，后端会拒绝，要求从最新一期往前逐期反结账。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "period": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}$",
+            "description": "要解锁的期间，如 2026-10"
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 2,
+            "description": "为什么需要解锁，这段文字将来是唯一的解释"
+          }
+        },
+        "required": [
+          "period",
+          "reason"
+        ],
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      }
+    },
+    {
+      "name": "finance_list_accounts",
+      "description": "列出可记账的叶子科目（父级科目不能记账）。记账前用它确认科目编码，别凭记忆写编码。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "keyword": {
+            "type": "string",
+            "description": "按科目编码或名称过滤，如「银行」或「5001」"
+          },
+          "category": {
+            "type": "string",
+            "description": "按类别过滤：资产 / 负债 / 权益 / 成本 / 损益"
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 500,
+            "description": "最多返回多少条，默认 80"
+          }
+        },
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      }
+    },
+    {
+      "name": "finance_create_account",
+      "description": "⚠️ 会改账套的科目表。只在「已有科目粒度不够」时用，比如要在 2241 其他应付款下面单独核算某类款项。编码不填则按父级编码 + 两位序号自动生成。新增的科目默认是可记账的叶子科目；父级会自动变成非末级（不能再直接记账）。调用前把父级科目、新科目名称与编码告诉用户确认。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "parent_code": {
+            "type": "string",
+            "description": "上级科目编码，如 2241"
+          },
+          "name": {
+            "type": "string",
+            "description": "新科目名称，如「员工扣款」"
+          },
+          "code": {
+            "type": "string",
+            "description": "完整科目编码（必须以父级编码开头且更长）；不填自动生成"
+          }
+        },
+        "required": [
+          "parent_code",
+          "name"
+        ],
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      }
+    },
+    {
+      "name": "finance_query_pl",
+      "description": "按期间区间返回损益类科目的发生额与净额，并给出收入/成本费用/净利润合计。注意：rows[].net 已按科目方向取号（收入为正、费用为负），直接相加就是净利润，不要取绝对值。已自动剔除期末结转凭证。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string",
+            "description": "起始期间 YYYY-MM"
+          },
+          "to": {
+            "type": "string",
+            "description": "结束期间 YYYY-MM"
+          }
+        },
+        "required": [
+          "from",
+          "to"
+        ],
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      }
+    },
+    {
+      "name": "finance_query_bs",
+      "description": "返回截至某期间的科目余额（含年初数）。用于看资产负债结构、核对报表是否平。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "period": {
+            "type": "string",
+            "description": "截至期间 YYYY-MM，不传取最新有凭证的期间"
+          }
+        },
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      }
+    },
+    {
+      "name": "finance_query_trial",
+      "description": "区间科目余额表：期初余额、本期发生额、期末余额。核对某段时间到底动了哪些科目时用。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string",
+            "description": "起始期间 YYYY-MM"
+          },
+          "to": {
+            "type": "string",
+            "description": "结束期间 YYYY-MM"
+          }
+        },
+        "required": [
+          "from",
+          "to"
+        ],
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      }
+    },
+    {
+      "name": "finance_query_cashflow",
+      "description": "按现金类科目的对方科目归类，返回本期与本年累计现金流。检查「账上有利润但没钱」时用。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string",
+            "description": "起始期间 YYYY-MM"
+          },
+          "to": {
+            "type": "string",
+            "description": "结束期间 YYYY-MM"
+          }
+        },
+        "required": [
+          "from",
+          "to"
+        ],
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      }
+    },
+    {
+      "name": "finance_query_overview",
+      "description": "一次拿到资产、负债、权益、本年利润、月度与年度损益趋势。开会计话前的第一站。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "period": {
+            "type": "string",
+            "description": "截至期间 YYYY-MM，不传取最新"
+          }
+        },
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      }
+    },
+    {
+      "name": "finance_account_trend",
+      "description": "返回单个科目逐月的借方、贷方与净额。想知道「这笔钱哪几个月在动」就用它，再配合 finance_list_vouchers 的 account 参数看明细。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "account_code": {
+            "type": "string",
+            "description": "科目编码，如 101207（抖音）、1122（应收账款）"
+          }
+        },
+        "required": [
+          "account_code"
+        ],
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      }
+    },
+    {
+      "name": "finance_list_vouchers",
+      "description": "按期间、关键字或科目查凭证。做核对、找某笔业务时先用它缩小范围，再用 finance_get_voucher 看分录。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "period": {
+            "type": "string",
+            "description": "期间 YYYY-MM"
+          },
+          "year": {
+            "type": "string",
+            "description": "年份 YYYY"
+          },
+          "q": {
+            "type": "string",
+            "description": "摘要或凭证号关键字"
+          },
+          "account": {
+            "type": "string",
+            "description": "科目编码前缀，如 1122"
+          },
+          "page": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "页码，默认 1"
+          },
+          "size": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "description": "每页条数，默认 20"
+          }
+        },
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      }
+    },
+    {
+      "name": "finance_get_voucher",
+      "description": "返回一张凭证的全部分录、挂的票据、变更日志与期间状态。改账之前必须先用它看现状。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "voucher_id": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "description": "凭证 id（列表里的 id 列）"
+          }
+        },
+        "required": [
+          "voucher_id"
+        ],
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      }
+    },
+    {
+      "name": "finance_create_voucher",
+      "description": "⚠️ 会真实入账。调用前必须把日期、摘要、每一行的科目与金额告诉用户并得到确认。后端会校验：至少两行、借贷必须相等、科目必须是可记账的叶子科目、期间必须未结账。返回的凭证号要原样告诉用户。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "date": {
+            "type": "string",
+            "description": "凭证日期 YYYY-MM-DD，决定所属期间"
+          },
+          "summary": {
+            "type": "string",
+            "description": "凭证摘要"
+          },
+          "entries": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "account_code": {
+                  "type": "string",
+                  "description": "科目编码（必须是叶子科目）"
+                },
+                "summary": {
+                  "type": "string",
+                  "description": "行摘要，不填用凭证摘要"
+                },
+                "debit": {
+                  "type": "number",
+                  "description": "借方金额，不填按 0"
+                },
+                "credit": {
+                  "type": "number",
+                  "description": "贷方金额，不填按 0"
+                }
+              },
+              "required": [
+                "account_code"
+              ],
+              "additionalProperties": false
+            },
+            "minItems": 2,
+            "description": "分录，借贷合计必须相等"
+          },
+          "attach_ids": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "description": "要一起挂上的票据 id（来自 finance_list_attachments）"
+          },
+          "reason": {
+            "type": "string",
+            "description": "记账依据或背景，会写进变更日志"
+          }
+        },
+        "required": [
+          "date",
+          "summary",
+          "entries"
+        ],
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      }
+    },
+    {
+      "name": "finance_reverse_voucher",
+      "description": "⚠️ 会生成一张反向凭证入账。适用场景：原凭证记错了，但它所在的期间已结账/已申报，不能直接改。红冲不会改动原凭证，而是新开一张金额为负、方向相同的凭证。同一张凭证不能重复红冲（后端会拒）。调用前必须跟用户确认。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "voucher_id": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "description": "要冲的凭证 id"
+          },
+          "reason": {
+            "type": "string",
+            "description": "红冲原因，必须写清业务事实，会留在凭证摘要与日志里"
+          }
+        },
+        "required": [
+          "voucher_id",
+          "reason"
+        ],
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      }
+    },
+    {
+      "name": "finance_delete_voucher",
+      "description": "⚠️ 会改账。软删除：凭证从账上消失，但编号、分录、原始单据都保留，可以随时恢复。适用「这张凭证根本不该存在」（重复录入、录错月份）。若只是记错科目或金额、或者期间已结账/已申报，应该用 finance_reverse_voucher 红冲。调用前必须跟用户确认凭证号。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "voucher_id": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "description": "要作废的凭证 id"
+          },
+          "reason": {
+            "type": "string",
+            "description": "作废原因，会留在凭证变更日志里"
+          }
+        },
+        "required": [
+          "voucher_id"
+        ],
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      }
+    },
+    {
+      "name": "finance_restore_voucher",
+      "description": "把作废的凭证恢复回账上。凭证所在期间必须未结账，否则后端会拒绝。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "voucher_id": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "description": "要恢复的凭证 id"
+          },
+          "reason": {
+            "type": "string",
+            "description": "恢复原因"
+          }
+        },
+        "required": [
+          "voucher_id"
+        ],
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      }
+    },
+    {
+      "name": "finance_list_attachments",
+      "description": "查发票、银行回单、备查文件。返回时带上「已挂在哪张凭证上」，避免同一张票被重复挂。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "category": {
+            "type": "string",
+            "enum": [
+              "invoice",
+              "voucher",
+              "backup",
+              "contract",
+              "other"
+            ],
+            "description": "发票/凭证/备查/合同/其它"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "in_invoice",
+              "out_invoice",
+              "bank_statement",
+              "bank_receipt",
+              "contract",
+              "payroll",
+              "expense",
+              "tax_form",
+              "other"
+            ],
+            "description": "业务标签：进项发票 / 销项发票 / 银行流水 …"
+          },
+          "folder": {
+            "type": "string",
+            "description": "归档季度，如 2026Q3。财务资料按季度归档，找某个季度的票就传它"
+          },
+          "untagged_only": {
+            "type": "boolean",
+            "description": "true = 只看还没打标签的，用来补标"
+          },
+          "q": {
+            "type": "string",
+            "description": "标题、文件名或备注关键字"
+          },
+          "ref_id": {
+            "type": "integer",
+            "description": "只看挂在某张凭证上的票"
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 200,
+            "description": "最多返回多少条，默认 40"
+          }
+        },
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      }
+    },
+    {
+      "name": "finance_upload_attachment",
+      "description": "把本机上的一个文件（发票 PDF、电子回单、截图）上传到票据资料库。上传后返回 attachment_id，可用它挂到凭证上。文件路径必须是这台机器上的绝对路径。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "file_path": {
+            "type": "string",
+            "description": "本地绝对路径，如 /Users/me/Downloads/发票.pdf"
+          },
+          "category": {
+            "type": "string",
+            "enum": [
+              "invoice",
+              "voucher",
+              "backup",
+              "contract",
+              "other"
+            ],
+            "description": "分类，默认 other"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "in_invoice",
+              "out_invoice",
+              "bank_statement",
+              "bank_receipt",
+              "contract",
+              "payroll",
+              "expense",
+              "tax_form",
+              "other"
+            ],
+            "description": "业务标签。进项发票=我们付钱拿到的票，销项发票=我们开出去的票。不传时服务端不猜，留空让用户后面补 —— 猜错会污染筛选，宁可不猜"
+          },
+          "folder": {
+            "type": "string",
+            "description": "归档季度，如 2026Q3。**强烈建议传**：不传时服务端会从文件名里的日期猜，猜不到才落当前季度"
+          },
+          "title": {
+            "type": "string",
+            "description": "显示标题，默认用文件名"
+          },
+          "note": {
+            "type": "string",
+            "description": "备注，如发票号、金额"
+          },
+          "voucher_id": {
+            "type": "integer",
+            "description": "直接挂到某张凭证"
+          }
+        },
+        "required": [
+          "file_path"
+        ],
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      }
+    },
+    {
+      "name": "finance_set_attachment_kind",
+      "description": "给已有票据标上「进项发票 / 销项发票 / 银行流水 …」。上传时没标的、或标错的，用它补。传空字符串表示清除标签。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "attachment_id": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "description": "票据 id"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "",
+              "in_invoice",
+              "out_invoice",
+              "bank_statement",
+              "bank_receipt",
+              "contract",
+              "payroll",
+              "expense",
+              "tax_form",
+              "other"
+            ],
+            "description": "标签；空串 = 清除"
+          }
+        },
+        "required": [
+          "attachment_id",
+          "kind"
+        ],
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      }
+    },
+    {
+      "name": "finance_link_attachments",
+      "description": "把若干张票据关联到一张凭证（可多挂）。只加不减：已有的一定保留，不会把之前挂的票冲掉。挂票不改分录金额、不影响报表，属于档案归属整理。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "voucher_id": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "description": "目标凭证 id"
+          },
+          "attach_ids": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "exclusiveMinimum": 0
+            },
+            "minItems": 1,
+            "description": "要挂上的票据 id 列表"
+          }
+        },
+        "required": [
+          "voucher_id",
+          "attach_ids"
+        ],
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      }
+    },
+    {
+      "name": "finance_health_check",
+      "description": "检查异常余额（资产贷方、负债借方、损益未结平）与导入校验结果。做月结或申报前跑一次。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "period": {
+            "type": "string",
+            "description": "截至期间 YYYY-MM，不传取最新"
+          }
+        },
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      }
+    },
+    {
+      "name": "finance_query_tax",
+      "description": "返回各申报期的参数（征收率、免税额度、所得税率）与账面销售额、已申报数，用于申报前核对。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "period": {
+            "type": "string",
+            "description": "某个申报期，如 2026-Q3；不传返回全部"
+          }
+        },
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      }
+    },
+    {
+      "name": "finance_create_tax_period",
+      "description": "补建一个季度申报期。申报期不会自己滚动生成 —— 库里只有建账套时那两期，加上页面自动推导的「当季 / 上一季」草稿。要报更早的季度（比如去年 Q4 一直没建过），先用它把期间建出来，之后才能 finance_save_tax_params 录参数、finance_get_tax_form 出底稿。可选范围是最早记账季度（启用期间与首张凭证取早）到当季，超出后端会拒。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "period": {
+            "type": "string",
+            "description": "季度，如 2026-Q2；不传按北京时区取当季"
+          }
+        },
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      }
+    },
+    {
+      "name": "finance_list_employees",
+      "description": "列出在职员工及其社保基数、公积金比例、六项专项附加扣除。算工资前先看一眼：基数或扣除填错，个税就跟着错。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      }
+    },
+    {
+      "name": "finance_save_employee",
+      "description": "⚠️ 会改工资计算的基础数据。不传 employee_id 则新增，传了则改那一条（只改传了的字段）。社保基数、公积金基数、六项专项附加扣除直接影响个税：改错一个月，汇算要补税。离职用 status=\"left\" + left_at，不要删 —— 删了历史工资表就对不上人了。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "employee_id": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "description": "改谁；不填表示新增"
+          },
+          "name": {
+            "type": "string",
+            "description": "姓名（新增时必填）"
+          },
+          "id_no": {
+            "type": "string",
+            "description": "身份证号"
+          },
+          "phone": {
+            "type": "string",
+            "description": "手机号"
+          },
+          "hired_at": {
+            "type": "string",
+            "description": "入职日期 YYYY-MM-DD"
+          },
+          "left_at": {
+            "type": "string",
+            "description": "离职日期 YYYY-MM-DD"
+          },
+          "si_base": {
+            "type": "number",
+            "description": "社保缴费基数；不填按当月应发工资"
+          },
+          "hf_base": {
+            "type": "number",
+            "description": "公积金缴费基数"
+          },
+          "deduct_child": {
+            "type": "number",
+            "description": "子女教育（每月）"
+          },
+          "deduct_edu": {
+            "type": "number",
+            "description": "继续教育（每月）"
+          },
+          "deduct_housing": {
+            "type": "number",
+            "description": "住房贷款利息（每月）"
+          },
+          "deduct_rent": {
+            "type": "number",
+            "description": "住房租金（每月）"
+          },
+          "deduct_elder": {
+            "type": "number",
+            "description": "赡养老人（每月）"
+          },
+          "deduct_medical": {
+            "type": "number",
+            "description": "大病医疗（每月，通常年度汇算时用）"
+          },
+          "bank_account": {
+            "type": "string",
+            "description": "工资卡号"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "active",
+              "left"
+            ],
+            "description": "active 在职 / left 离职"
+          },
+          "note": {
+            "type": "string",
+            "description": "备注"
+          }
+        },
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      }
+    },
+    {
+      "name": "finance_calc_payroll",
+      "description": "按累计预扣预缴法算某月每个人的社保公积金、个税与实发。只算不改，可以放心反复调。改完确认无误再用 finance_save_payroll 保存。不传 items 时按在职员工档案出一张空表。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "period": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}$",
+            "description": "工资所属期间，如 2026-10"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "employee_id": {
+                  "type": "integer",
+                  "exclusiveMinimum": 0
+                },
+                "base_pay": {
+                  "type": "number",
+                  "minimum": 0,
+                  "description": "基本工资"
+                },
+                "post_pay": {
+                  "type": "number",
+                  "minimum": 0,
+                  "description": "岗位工资"
+                },
+                "perf_pay": {
+                  "type": "number",
+                  "minimum": 0,
+                  "description": "绩效工资"
+                },
+                "overtime_pay": {
+                  "type": "number",
+                  "minimum": 0,
+                  "description": "加班工资"
+                },
+                "allowance": {
+                  "type": "number",
+                  "minimum": 0,
+                  "description": "津贴补贴"
+                },
+                "bonus": {
+                  "type": "number",
+                  "minimum": 0,
+                  "description": "奖金"
+                },
+                "other_pay": {
+                  "type": "number",
+                  "minimum": 0,
+                  "description": "其他收入"
+                },
+                "other_deduct": {
+                  "type": "number",
+                  "minimum": 0,
+                  "description": "其他扣款合计（不分类时用，按「暂扣」处理）"
+                },
+                "deduct_loan": {
+                  "type": "number",
+                  "minimum": 0,
+                  "description": "扣款：借款扣回（冲 1221 其他应收款）"
+                },
+                "deduct_fine": {
+                  "type": "number",
+                  "minimum": 0,
+                  "description": "扣款：罚款（进 530107 营业外收入）"
+                },
+                "deduct_hold": {
+                  "type": "number",
+                  "minimum": 0,
+                  "description": "扣款：暂扣待付（挂 224105 其他应付款/员工扣款）"
+                }
+              },
+              "required": [
+                "employee_id"
+              ],
+              "additionalProperties": false
+            },
+            "description": "每人本月收入；不填的员工本月不发薪，会被整行跳过"
+          }
+        },
+        "required": [
+          "period"
+        ],
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      }
+    },
+    {
+      "name": "finance_save_payroll",
+      "description": "把算好的工资表落到账套里。期间必须未结账；已发放的期间会拒绝（409）。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "period": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}$",
+            "description": "工资所属期间，如 2026-10"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "employee_id": {
+                  "type": "integer",
+                  "exclusiveMinimum": 0
+                },
+                "base_pay": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "post_pay": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "perf_pay": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "overtime_pay": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "allowance": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "bonus": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "other_pay": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "other_deduct": {
+                  "type": "number",
+                  "minimum": 0,
+                  "description": "其他扣款合计（不分类时用，按「暂扣」处理）"
+                },
+                "deduct_loan": {
+                  "type": "number",
+                  "minimum": 0,
+                  "description": "借款扣回"
+                },
+                "deduct_fine": {
+                  "type": "number",
+                  "minimum": 0,
+                  "description": "罚款"
+                },
+                "deduct_hold": {
+                  "type": "number",
+                  "minimum": 0,
+                  "description": "暂扣待付"
+                }
+              },
+              "required": [
+                "employee_id"
+              ],
+              "additionalProperties": false
+            },
+            "minItems": 1,
+            "description": "每人本月收入"
+          }
+        },
+        "required": [
+          "period",
+          "items"
+        ],
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      }
+    },
+    {
+      "name": "finance_get_payroll",
+      "description": "读某期已保存的工资表，含每个人的明细与整套计提/发放分录。想看「这期工资该怎么做凭证」就用它。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "period": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}$",
+            "description": "期间，如 2026-10"
+          }
+        },
+        "required": [
+          "period"
+        ],
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      }
+    },
+    {
+      "name": "finance_get_tax_form",
+      "description": "按申报表栏次/行次铺开本期该填的数，每格带来源科目与取数口径，并做表内勾稽。照着它在电子税务局填即可。**只算不提交** —— 提交必须由纳税人本人确认，这一步 AI 不代劳（电子税务局也没有对公众开放的提交接口）。用户嫌手敲麻烦的话，项目里有半自动填表脚本：在他电脑上跑 `node scripts/etax.js --period 2026-Q3 --form vat`（先加 --dry-run 空跑一遍）。注意那个脚本只能在本机跑（税局按 IP 段风控），而且不会点提交。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "period": {
+            "type": "string",
+            "description": "申报期，如 2026-Q3；不传用最近一期"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "vat",
+              "cit",
+              "all"
+            ],
+            "description": "只要增值税 / 只要所得税 / 都要（默认都要）"
+          }
+        },
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      }
+    },
+    {
+      "name": "finance_save_tax_params",
+      "description": "保存账上算不出、只能人工录的申报参数：平台报送额、已开票额、5% 征收率收入、本期预缴增值税、附加税是否减半、是否适用小型微利优惠。录了之后 finance_get_tax_form 的对账才有可比项。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "period": {
+            "type": "string",
+            "description": "申报期，如 2026-Q3"
+          },
+          "platform_reported": {
+            "type": "number",
+            "description": "各电商平台后台报送的销售额加总"
+          },
+          "invoiced_amount": {
+            "type": "number",
+            "description": "本季已开票金额合计"
+          },
+          "vat5_sales": {
+            "type": "number",
+            "description": "适用 5% 征收率的不含税收入，如不动产租赁"
+          },
+          "prepaid_vat": {
+            "type": "number",
+            "description": "本期预缴增值税（栏 21），一般 0"
+          },
+          "loss_carryforward": {
+            "type": "number",
+            "description": "手工指定可弥补亏损；不传则按系统推算值"
+          },
+          "surtax_halve": {
+            "type": "boolean",
+            "description": "附加税费是否享受六税两费减半，默认 true"
+          },
+          "small_micro": {
+            "type": "boolean",
+            "description": "是否适用小型微利企业所得税优惠"
+          },
+          "city_rate": {
+            "type": "number",
+            "description": "城建税税率：市区 0.07 / 县城与镇 0.05 / 其它 0.01"
+          }
+        },
+        "required": [
+          "period"
+        ],
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      }
+    },
+    {
+      "name": "finance_list_invoices",
+      "description": "按期间 / 方向 / 状态查发票，返回销项进项的价税合计与税额小计。核对「账上收入 vs 开票额」、回答「这个季度开了多少票」都用它。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string",
+            "description": "起始期间 YYYY-MM"
+          },
+          "to": {
+            "type": "string",
+            "description": "结束期间 YYYY-MM"
+          },
+          "direction": {
+            "type": "string",
+            "enum": [
+              "销项",
+              "进项"
+            ],
+            "description": "销项=我开出去的，进项=我收到的"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "new",
+              "posted",
+              "ignored"
+            ],
+            "description": "核对状态"
+          },
+          "q": {
+            "type": "string",
+            "description": "发票号 / 对方 / 品名关键字"
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 200,
+            "description": "最多返回多少张，默认 50"
+          }
+        },
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      }
+    },
+    {
+      "name": "finance_list_bank_flows",
+      "description": "按日期区间 / 账户 / 状态查流水，返回流入流出小计。对「这个月钱都去哪了」「哪几笔还没入账」这类问题，先看它再决定记哪几笔。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string",
+            "description": "起始日期 YYYY-MM-DD"
+          },
+          "to": {
+            "type": "string",
+            "description": "结束日期 YYYY-MM-DD"
+          },
+          "account": {
+            "type": "string",
+            "description": "账户名，如「交通银行2668」"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "new",
+              "posted",
+              "ignored"
+            ],
+            "description": "核对状态"
+          },
+          "q": {
+            "type": "string",
+            "description": "对方或摘要关键字"
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 200,
+            "description": "最多返回多少条，默认 50"
+          }
+        },
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      }
+    },
+    {
+      "name": "finance_import_bank_flow",
+      "description": "把一批流水写进核对清单。⚠️ 会写库（但不是记账）。同一账户+日期+方向+金额+对方方视为同一条，重复导入会被跳过而不是翻倍。导入后还要用 finance_suggest_voucher 起草、finance_create_voucher 过账。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "rows": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "account": {
+                  "type": "string",
+                  "description": "账户名，如「交通银行2668」"
+                },
+                "txn_date": {
+                  "type": "string",
+                  "description": "交易日期 YYYY-MM-DD"
+                },
+                "direction": {
+                  "type": "string",
+                  "enum": [
+                    "收",
+                    "支"
+                  ],
+                  "description": "收支方向；不填按金额正负推断"
+                },
+                "amount": {
+                  "type": "number",
+                  "description": "金额（正数；填负数会按方向推断）"
+                },
+                "counterparty": {
+                  "type": "string",
+                  "description": "对方户名"
+                },
+                "memo": {
+                  "type": "string",
+                  "description": "摘要 / 商品说明"
+                },
+                "balance": {
+                  "type": "number",
+                  "description": "账户余额"
+                }
+              },
+              "required": [
+                "account",
+                "txn_date",
+                "amount"
+              ],
+              "additionalProperties": false
+            },
+            "minItems": 1,
+            "maxItems": 500,
+            "description": "流水明细"
+          }
+        },
+        "required": [
+          "rows"
+        ],
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      }
+    },
+    {
+      "name": "finance_suggest_voucher",
+      "description": "给发票或流水算出建议分录，**只返回建议，不写账**。依据三档：同一对手方的历史记法 > 摘要关键词对应科目 > 收入/费用兜底。拿到结果后把分录念给用户确认，再用 finance_create_voucher 保存。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "flow_ids": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "exclusiveMinimum": 0
+            },
+            "maxItems": 20,
+            "description": "要起草的流水 id（来自 finance_list_bank_flows）"
+          },
+          "invoice_id": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "description": "要起草的发票 id"
+          }
+        },
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      }
+    },
+    {
+      "name": "finance_get_attachment_text",
+      "description": "把「票据资料」里的一个 PDF 转成纯文本，用来读票面字段。服务端只做 PDF→文本这一件确定性的事，认发票号/金额/日期交给模型判断。扫描件（没有文字层）会返回提示，这时让用户直接看原件。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "attach_id": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "description": "附件 id（来自 finance_list_attachments）"
+          }
+        },
+        "required": [
+          "attach_id"
+        ],
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      }
+    },
+    {
+      "name": "finance_import_invoices",
+      "description": "⚠️ 会写库（不是记账）。同一发票号默认覆盖，传 mode=\"skip\" 则跳过重复。金额只认「价税合计 / 税额 / 不含税金额」三者中的任意一个以上，其余自动推算。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "direction": {
+            "type": "string",
+            "enum": [
+              "销项",
+              "进项"
+            ],
+            "description": "整批方向：销项=我开出去，进项=我收到"
+          },
+          "rows": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "invoice_no": {
+                  "type": "string",
+                  "description": "发票号码"
+                },
+                "invoice_date": {
+                  "type": "string",
+                  "description": "开票日期 YYYY-MM-DD"
+                },
+                "buyer": {
+                  "type": "string",
+                  "description": "购方名称"
+                },
+                "seller": {
+                  "type": "string",
+                  "description": "销方名称"
+                },
+                "item_name": {
+                  "type": "string",
+                  "description": "货物或服务名称"
+                },
+                "amount_excl_tax": {
+                  "type": "number",
+                  "description": "不含税金额"
+                },
+                "tax": {
+                  "type": "number",
+                  "description": "税额"
+                },
+                "amount_incl_tax": {
+                  "type": "number",
+                  "description": "价税合计"
+                },
+                "is_red": {
+                  "type": "boolean",
+                  "description": "是否红字发票"
+                },
+                "attach_id": {
+                  "type": "integer",
+                  "description": "关联的原件 attach_id"
+                }
+              },
+              "required": [
+                "invoice_no",
+                "invoice_date"
+              ],
+              "additionalProperties": false
+            },
+            "minItems": 1,
+            "maxItems": 200
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "merge",
+              "skip"
+            ],
+            "description": "发票号重复时覆盖还是跳过，默认覆盖"
+          }
+        },
+        "required": [
+          "direction",
+          "rows"
+        ],
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      }
+    },
+    {
+      "name": "finance_link_invoice_attachment",
+      "description": "把一张发票和「票据资料」里的一个文件关联起来，之后在页面上点「原件」就能看原票。只改发票上的指针，不影响文件与凭证的既有关系。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "invoice_id": {
+            "type": "integer",
+            "exclusiveMinimum": 0
+          },
+          "attach_id": {
+            "type": "integer",
+            "exclusiveMinimum": 0
+          }
+        },
+        "required": [
+          "invoice_id",
+          "attach_id"
+        ],
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      }
+    },
+    {
+      "name": "finance_reconcile_documents",
+      "description": "给待处理的发票/流水找「可能已经记过的那张凭证」，只返回候选，不写库。「先按流水记了账、票后来才到」时用它，避免重复入账。拿到候选后要把几条念给用户，确认了再 finance_link_documents 关联。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "kinds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "invoice",
+                "flow"
+              ]
+            },
+            "description": "默认两种都查"
+          },
+          "days": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 60,
+            "description": "日期容差天数，默认 15"
+          }
+        },
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      }
+    },
+    {
+      "name": "finance_link_documents",
+      "description": "⚠️ 会写库（不是记账）。把发票/流水标成「已入账」并挂上凭证号，不新建凭证。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "invoice",
+                    "flow"
+                  ]
+                },
+                "id": {
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "description": "发票或流水的 id"
+                },
+                "voucher_id": {
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "description": "要关联的凭证 id"
+                }
+              },
+              "required": [
+                "kind",
+                "id",
+                "voucher_id"
+              ],
+              "additionalProperties": false
+            },
+            "minItems": 1,
+            "maxItems": 100
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      }
+    }
+  ],
+  "serverInfo": {
+    "name": "opc-finance",
+    "version": "0.8.0"
+  },
+  "protocolVersion": null,
+  "instructions": null,
+  "durationMs": 9039,
+  "stderr": "[opc-finance-mcp] 缺少 FINANCE_BASE_URL 或 FINANCE_TOKEN，工具调用会失败。请在 MCP 配置的 env 里补上。\n[opc-finance-mcp] 已连接 (未配置地址)\n"
+}
