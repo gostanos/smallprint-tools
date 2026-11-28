@@ -1,0 +1,834 @@
+{
+  "format": "smallprint-runread/1",
+  "registry": "npm",
+  "name": "tw-stock-mcp",
+  "version": "0.2.0",
+  "integrity": {
+    "dist": "sha512-B3c+JlsXlT6g7EvUBoJv2qOcQOGLurJapI6TQrMJ+phw/FEe8HbIVxjET04MZ3WpyIuzXGOjfKh6gzL5PzIgNA==",
+    "installed": "sha512-B3c+JlsXlT6g7EvUBoJv2qOcQOGLurJapI6TQrMJ+phw/FEe8HbIVxjET04MZ3WpyIuzXGOjfKh6gzL5PzIgNA=="
+  },
+  "bin": "node_modules/tw-stock-mcp/build/index.js",
+  "main": null,
+  "resolved": {
+    "zod": null,
+    "sdk": null,
+    "ajv": null,
+    "typebox": null
+  },
+  "installScriptsRan": false,
+  "envNames": [],
+  "args": [],
+  "run": {
+    "host": "es-backend",
+    "container": "podman",
+    "image": "docker.io/library/node:22-bookworm-slim",
+    "node": "v22.23.5",
+    "sdk": "1.32.1",
+    "at": "2026-11-27T12:27:03.197Z"
+  },
+  "status": "tools",
+  "tools": [
+    {
+      "name": "search_security",
+      "description": "Find Taiwan-listed securities (TWSE 上市 = \"tse\", TPEx 上櫃 = \"otc\") by code or name. Use this to turn a company name such as \"台積電\" or a partial code such as \"233\" into a security code before calling other tools. Matches code or Traditional Chinese name; exact matches rank first, then prefix, then substring, with stocks before ETFs. By default searches stock, etf, preferred, etn, other; warrants and convertible bonds (95% of all listings) are excluded unless requested via `types`.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 50,
+            "description": "Code or name fragment, e.g. \"2330\", \"台積\", \"元大\"."
+          },
+          "market": {
+            "type": "string",
+            "enum": [
+              "tse",
+              "otc"
+            ],
+            "description": "Restrict to one market. Omit to search both."
+          },
+          "types": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 7,
+            "items": {
+              "type": "string",
+              "enum": [
+                "stock",
+                "etf",
+                "preferred",
+                "etn",
+                "other",
+                "convertible_bond",
+                "warrant"
+              ]
+            },
+            "description": "Security types to include. Default: [\"stock\",\"etf\",\"preferred\",\"etn\",\"other\"]. Add \"warrant\" or \"convertible_bond\" to search those."
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50,
+            "default": 10,
+            "description": "Maximum results to return (default 10)."
+          }
+        },
+        "required": [
+          "query"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "Search Taiwan securities",
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "get_stock_overview",
+      "description": "Everything about one Taiwan stock in a single call: the latest quote, a rolling 1-month price summary, fundamentals (valuation, monthly revenue, latest income statement), the latest day of institutional trading (三大法人), and events from 14 days ago to 45 days ahead (ex-dividend, disposition, attention, halts; attention notices only exist for the latest trading day, see `events_coverage`). Use this first when asked about a specific stock; call the individual tools only for more detail (e.g. get_history for a longer window). Sections that fail to load are null and explained in `warnings`; the rest are still returned.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "symbol": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 50,
+            "description": "Code (\"2330\") or exact name (\"台積電\")."
+          },
+          "market": {
+            "type": "string",
+            "enum": [
+              "tse",
+              "otc"
+            ],
+            "description": "Omit to detect automatically."
+          }
+        },
+        "required": [
+          "symbol"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "Get a one-call stock overview",
+        "readOnlyHint": true,
+        "idempotentHint": false,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "get_quote",
+      "description": "Near-realtime quotes for Taiwan stocks and ETFs from TWSE MIS, covering both TWSE (上市) and TPEx (上櫃). Accepts codes (\"2330\", \"2330.TW\", \"6488.TWO\") or exact Traditional Chinese names (\"台積電\"); the market is detected automatically. Prices are TWD. `volume` is the day's accumulated volume in lots (1 lot = 1,000 shares), or shares when odd_lot is true, for the regular session only: end-of-day tools such as get_history report the exchange's daily total, which also includes odd-lot, after-hours fixed-price and other trades, so it is usually a few percent higher. `price` is null when there has been no trade yet; check `status` and the best bid/ask instead. Inputs that cannot be resolved are listed in `unresolved` with suggestions rather than failing the whole call. Outside trading hours (09:00-13:30 Asia/Taipei, weekdays) the last session's values are returned with status \"previous_session\".",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "symbols": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 50,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 50
+            },
+            "description": "Codes or exact names, e.g. [\"2330\", \"0050\", \"鴻海\"]. Up to 50."
+          },
+          "market": {
+            "type": "string",
+            "enum": [
+              "tse",
+              "otc"
+            ],
+            "description": "Only query one market. Omit to auto-detect (recommended)."
+          },
+          "odd_lot": {
+            "type": "boolean",
+            "default": false,
+            "description": "Return odd-lot (零股) quotes instead of regular board lots."
+          }
+        },
+        "required": [
+          "symbols"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "Get realtime Taiwan stock quotes",
+        "readOnlyHint": true,
+        "idempotentHint": false,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "get_history",
+      "description": "Daily OHLCV history for one Taiwan stock or ETF (TWSE or TPEx), with a summary, optional moving averages and optional technical indicators (RSI, MACD, KD, Bollinger Bands). Choose a window with `range` (1m, 3m, 6m, 1y back from today) or `start`/`end` dates (max 366 days). Bars default to daily for windows up to about 3 months and weekly beyond that; pass `interval` to override. Moving averages and indicators are always computed on daily data; week/month bars carry the value at their end_date. `summary` gives the change from `reference_close` (the close of the last trading day before the window, as \"how did it do this month\" means), high/low with dates and average volume. Units are normalised across both exchanges: prices in TWD, `volume` in shares, `turnover` in TWD. Dates are Asia/Taipei trading days. Data is end-of-day and updates after the close (about 14:30 Taipei); use get_quote for intraday prices.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "symbol": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 50,
+            "description": "Code (\"2330\", \"6488.TWO\") or exact name (\"台積電\")."
+          },
+          "market": {
+            "type": "string",
+            "enum": [
+              "tse",
+              "otc"
+            ],
+            "description": "Omit to detect automatically."
+          },
+          "range": {
+            "type": "string",
+            "enum": [
+              "1m",
+              "3m",
+              "6m",
+              "1y"
+            ],
+            "description": "Window ending today. Default \"1m\". Do not combine with start."
+          },
+          "start": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "description": "First date, YYYY-MM-DD."
+          },
+          "end": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "description": "Last date, YYYY-MM-DD. Default today."
+          },
+          "interval": {
+            "type": "string",
+            "enum": [
+              "day",
+              "week",
+              "month"
+            ],
+            "description": "Bar size. Default: \"day\" up to ~3 months, else \"week\". Week and month bars aggregate daily data."
+          },
+          "moving_averages": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 4,
+            "items": {
+              "type": "integer",
+              "minimum": 2,
+              "maximum": 120
+            },
+            "description": "Simple moving averages of daily closes, e.g. [5, 20, 60]. Earlier data is loaded so values start at the first bar."
+          },
+          "indicators": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 4,
+            "items": {
+              "type": "string",
+              "enum": [
+                "rsi",
+                "macd",
+                "kd",
+                "bollinger"
+              ]
+            },
+            "description": "Technical indicators of daily data, with standard parameters: \"rsi\" (RSI 14, Wilder), \"macd\" (MACD 12, 26, 9), \"kd\" (Taiwan stochastic KD 9, 3, 3), \"bollinger\" (Bollinger Bands 20, 2σ). Earlier data is loaded so values start at the first bar."
+          }
+        },
+        "required": [
+          "symbol"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "Get daily price history",
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "get_fundamentals",
+      "description": "Latest fundamentals for Taiwan-listed companies (TWSE and TPEx): valuation (P/E, dividend yield, P/B), the latest monthly revenue with MoM/YoY growth, and the latest quarterly income statement with EPS and margins. All amounts are TWD (converted from the exchanges' thousands). The income statement is year-to-date (cumulative from January through the reported quarter), as filed in Taiwan. P/E uses the latest four quarters of EPS, which can lag the income statement (see earnings_period); dividend yield uses the latest annual dividend (see dividend_year and dividend_per_share). Yields above 20% are flagged in warnings because they usually reflect a one-off distribution. Optional sections via `include`: \"balance_sheet\" (latest quarter's assets, liabilities, equity, debt ratio, current ratio, ROE and ROA, both year-to-date and annualised) and \"dividends\" (recent dividend resolutions with cash and stock per share, and ex-dividend days since January of last year). They are left out unless asked for. Only the latest month of revenue is published; there is no revenue history. ETFs and some securities have no fundamentals; such inputs are listed in `unresolved`. Sources: TWSE / TPEx OpenAPI, refreshed daily (valuation) to monthly/quarterly (revenue, financials); ex-dividend days from the TWSE / TPEx websites.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "symbols": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 20,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 50
+            },
+            "description": "Codes or exact names, e.g. [\"2330\", \"鴻海\"]. Up to 20."
+          },
+          "market": {
+            "type": "string",
+            "enum": [
+              "tse",
+              "otc"
+            ],
+            "description": "Omit to detect automatically."
+          },
+          "include": {
+            "type": "array",
+            "maxItems": 2,
+            "items": {
+              "type": "string",
+              "enum": [
+                "balance_sheet",
+                "dividends"
+              ]
+            },
+            "description": "Extra sections to add, e.g. [\"balance_sheet\", \"dividends\"]. Omit for the default response. Each one downloads more full-market data, so ask only for what you need."
+          }
+        },
+        "required": [
+          "symbols"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "Get company fundamentals",
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "get_ownership",
+      "description": "Ownership structure of Taiwan-listed stocks and ETFs (TWSE and TPEx), up to 20 per call. shareholder_distribution is the TDCC 集保戶股權分散表: holders, shares and percent of TDCC custody shares in each of 15 holding tiers (1-999 shares up to over 1,000,000 shares), plus over_1000_lots (千張大戶), over_400_lots (400張大戶) and up_to_50_lots (50 lots or fewer, usually read as retail); 1 lot = 1,000 shares. TDCC publishes only the latest weekly snapshot (see coverage), so week-over-week changes are not available here. foreign_ownership (外資及陸資持股) is the latest trading day's shares held by foreign and mainland investors, as a percent of issued shares, with the legal ceiling and the room left under it. TPEx publishes it for stocks only, not ETFs. For daily foreign buying and selling use get_institutional_trading. All quantities are shares. If one source is unavailable the other part is still returned and warnings says why. Sources: TDCC open data (weekly), TWSE / TPEx foreign ownership reports (daily).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "symbols": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 20,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 50
+            },
+            "description": "Codes or exact names, e.g. [\"2330\", \"鴻海\"]. Up to 20."
+          },
+          "market": {
+            "type": "string",
+            "enum": [
+              "tse",
+              "otc"
+            ],
+            "description": "Omit to detect automatically."
+          }
+        },
+        "required": [
+          "symbols"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "Get ownership structure",
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "get_institutional_trading",
+      "description": "Net buying/selling by Taiwan's three institutional investor groups (三大法人): foreign investors (外資), investment trusts (投信) and dealers (自營商), for TWSE and TPEx. Covers one trading day by default. For a period, set `start` (e.g. the 1st of the month for \"this month\", the Monday for \"this week\") or `days` (number of trading days, e.g. 5 for \"recently\"), up to 23 trading days; figures then become totals over the period, with a `daily` breakdown per stock. With `symbols`: per-stock net shares for each group. Without `symbols`: the TWSE market-wide buy/sell totals in TWD plus the top net buyers and sellers (stocks and ETFs, both markets) ranked by `rank_by`. All per-stock figures are in shares (positive = net buy); total_net = foreign_net + trust_net + dealer_net. Rankings are by shares, so low-priced stocks rank higher than their TWD value suggests. Without `date`, the period ends on the most recent trading day with published data; exchanges publish after the close, around 15:00-16:30 Taipei.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "symbols": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 50,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 50
+            },
+            "description": "Codes or exact names, e.g. [\"2330\", \"6488\", \"鴻海\"]. Omit for the market summary and rankings."
+          },
+          "date": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "description": "Last trading date of the period, YYYY-MM-DD. Default: latest available."
+          },
+          "start": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "description": "First date of the period, YYYY-MM-DD; every trading day from here to `date` is included (max 23). Do not combine with days."
+          },
+          "days": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 23,
+            "default": 1,
+            "description": "Number of trading days ending at `date`, e.g. 5 for about a week. Default 1. Do not combine with start."
+          },
+          "market": {
+            "type": "string",
+            "enum": [
+              "tse",
+              "otc"
+            ],
+            "description": "Restrict rankings or symbol lookup to one market."
+          },
+          "rank_by": {
+            "type": "string",
+            "enum": [
+              "total",
+              "foreign",
+              "trust",
+              "dealer"
+            ],
+            "description": "Group to rank by when symbols are omitted. Default \"total\"."
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50,
+            "default": 10,
+            "description": "Rows per ranking. Default 10."
+          }
+        },
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "Get institutional investor trading (三大法人)",
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "get_margin_trading",
+      "description": "Margin trading (融資) and short selling (融券) for TWSE and TPEx stocks and ETFs: buys, sells, redemptions, balances and limits for each side, 資券互抵 (offset), 券資比 (short/margin ratio) and 融資使用率 (margin utilisation). Covers one trading day by default. For a period, set `start` (e.g. the 1st of the month for \"this month\") or `days` (number of trading days, e.g. 5 for \"recently\"), up to 23 trading days; buys, sells, redemptions and offsets become totals, previous_balance is from the first day, balance and limit from the last, and each stock gets a `daily` series. With `symbols`: per-stock figures. Without `symbols`: market-wide totals per exchange, including 融資金額 (margin loan amount, TWD), plus the stocks and ETFs with the largest balance increases and decreases ranked by `rank_by`. Share counts are in shares (the exchanges' lots x 1000) and amounts in TWD. The latest day's balance is provisional: the exchanges finalise it as the next day's previous_balance. Rankings are by shares, so low-priced stocks rank higher than their TWD value suggests. Without `date`, the period ends on the most recent trading day with published data; the exchanges publish in the evening, around 21:00 Taipei, later than prices and institutional trading.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "symbols": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 50,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 50
+            },
+            "description": "Codes or exact names, e.g. [\"2330\", \"6488\", \"鴻海\"]. Omit for the market totals and rankings."
+          },
+          "date": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "description": "Last trading date of the period, YYYY-MM-DD. Default: latest available."
+          },
+          "start": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "description": "First date of the period, YYYY-MM-DD; every trading day from here to `date` is included (max 23). Do not combine with days."
+          },
+          "days": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 23,
+            "default": 1,
+            "description": "Number of trading days ending at `date`, e.g. 5 for about a week. Default 1. Do not combine with start."
+          },
+          "market": {
+            "type": "string",
+            "enum": [
+              "tse",
+              "otc"
+            ],
+            "description": "Restrict totals, rankings or symbol lookup to one market."
+          },
+          "rank_by": {
+            "type": "string",
+            "enum": [
+              "margin",
+              "short"
+            ],
+            "description": "Balance whose change ranks stocks when symbols are omitted: \"margin\" (融資餘額, default) or \"short\" (融券餘額)."
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50,
+            "default": 10,
+            "description": "Rows per ranking. Default 10."
+          }
+        },
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "Get margin trading and short selling (融資融券)",
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "get_market_events",
+      "description": "Upcoming and recent events on TWSE and TPEx: market holidays (休市), ex-dividend / ex-rights dates (除權息) with cash dividend per share, disposition stocks under restricted trading (處置股), attention notices for unusual trading (注意股), and trading halts (暫停交易). Filter by `symbols`, `kinds` and a date window; events whose period overlaps the window are included. Default window: 14 days ago to 45 days ahead; giving only `start` or `end` keeps the other default. Each exchange dataset covers only a limited period, reported in `coverage` per kind and market: attention notices are for the latest trading day only, dispositions are recent announcements, ex-dividend schedules run a few weeks ahead, and holidays cover only the calendar year TWSE currently publishes. No event outside a dataset's from/to range means no data, not that nothing happened.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "symbols": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 50,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 50
+            },
+            "description": "Only events for these codes or exact names. Holidays are always included unless excluded via kinds."
+          },
+          "kinds": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 5,
+            "items": {
+              "type": "string",
+              "enum": [
+                "holiday",
+                "dividend",
+                "disposition",
+                "attention",
+                "halt"
+              ]
+            },
+            "description": "Default: all of [\"holiday\",\"dividend\",\"disposition\",\"attention\",\"halt\"]."
+          },
+          "market": {
+            "type": "string",
+            "enum": [
+              "tse",
+              "otc"
+            ],
+            "description": "Omit for both markets."
+          },
+          "start": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "description": "Window start, YYYY-MM-DD."
+          },
+          "end": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "description": "Window end, YYYY-MM-DD."
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 500,
+            "default": 100,
+            "description": "Maximum events (default 100)."
+          }
+        },
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "Get market and corporate events",
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "get_market_index",
+      "description": "Near-realtime values of Taiwan's headline indices: TAIEX (發行量加權股價指數, TWSE), TPEX (櫃買指數) and FRMSA (寶島股價指數). Returns value, previous close, change, change percent and the day's open/high/low. Set `intraday` for a sampled minute-by-minute series of TAIEX and TPEX for the current or last session. Outside trading hours (09:00-13:30 Taipei) it returns the last session with status \"previous_session\".",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "indices": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 3,
+            "items": {
+              "type": "string",
+              "enum": [
+                "TAIEX",
+                "TPEX",
+                "FRMSA"
+              ]
+            },
+            "description": "Default [\"TAIEX\", \"TPEX\"]."
+          },
+          "intraday": {
+            "type": "boolean",
+            "default": false,
+            "description": "Include an intraday series (TAIEX and TPEX only)."
+          },
+          "points": {
+            "type": "integer",
+            "minimum": 2,
+            "maximum": 300,
+            "default": 28,
+            "description": "Intraday points to return per index (default 28, about every 10 minutes)."
+          }
+        },
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "Get realtime Taiwan market indices",
+        "readOnlyHint": true,
+        "idempotentHint": false,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "get_market_overview",
+      "description": "One-call end-of-day brief of the Taiwan Stock Exchange (TWSE) for a trading day: TAIEX (加權指數) and key indices, sector indices (類指數) ranked by change, market breadth (advancers/decliners, limit up/down), turnover, and institutional investors' net buy/sell in TWD. Use get_market_index for intraday index values (including the TPEx index) and get_market_movers for the stocks behind the moves. Without `date`, uses the most recent trading day with published data.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "date": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "description": "Trading date YYYY-MM-DD. Default: latest available."
+          },
+          "sectors": {
+            "type": "string",
+            "enum": [
+              "all",
+              "top_bottom"
+            ],
+            "description": "All sector indices, or only the 5 best and 5 worst (default \"top_bottom\")."
+          }
+        },
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "Get end-of-day TWSE market overview",
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "get_market_movers",
+      "description": "End-of-day ranking of Taiwan stocks and ETFs across TWSE and TPEx: top gainers, losers, or most traded by volume (shares) or turnover (TWD). Defaults to common stocks and ETFs; illiquid names can dominate gainer/loser lists, so set `min_turnover` (TWD) such as 100000000 to focus on actively traded names. Without `date`, uses the most recent trading day with published data (published around 14:30-15:00 Taipei). For intraday prices use get_quote.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "sort_by": {
+            "type": "string",
+            "enum": [
+              "gainers",
+              "losers",
+              "volume",
+              "turnover"
+            ],
+            "description": "Default \"gainers\"."
+          },
+          "date": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "description": "Trading date YYYY-MM-DD. Default: latest available."
+          },
+          "market": {
+            "type": "string",
+            "enum": [
+              "tse",
+              "otc"
+            ],
+            "description": "Omit for both markets."
+          },
+          "types": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 7,
+            "items": {
+              "type": "string",
+              "enum": [
+                "stock",
+                "etf",
+                "preferred",
+                "etn",
+                "other",
+                "convertible_bond",
+                "warrant"
+              ]
+            },
+            "description": "Security types to include. Default [\"stock\", \"etf\"]."
+          },
+          "min_turnover": {
+            "type": "number",
+            "minimum": 0,
+            "description": "Exclude rows with turnover below this many TWD."
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50,
+            "default": 10,
+            "description": "Rows to return. Default 10."
+          }
+        },
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "Get top gainers, losers and most traded",
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "screen_stocks",
+      "description": "Filter all TWSE and TPEx stocks by end-of-day price, change, volume and turnover, and by valuation (P/E, dividend yield, P/B) and monthly revenue growth. Every filter is an optional min_/max_ bound, e.g. {\"min_dividend_yield\": 5, \"max_pe_ratio\": 15, \"min_turnover\": 100000000}. Rows missing a filtered metric are excluded. Defaults to common stocks only; results are sorted by `sort_by` (default turnover, descending). Price filters use the latest (or given) trading day; fundamental filters always use the latest published snapshot, so `date` cannot be combined with them.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "min_price": {
+            "type": "number",
+            "description": "Minimum Closing price, TWD"
+          },
+          "max_price": {
+            "type": "number",
+            "description": "Maximum Closing price, TWD"
+          },
+          "min_change_percent": {
+            "type": "number",
+            "description": "Minimum Daily change, %"
+          },
+          "max_change_percent": {
+            "type": "number",
+            "description": "Maximum Daily change, %"
+          },
+          "min_volume": {
+            "type": "number",
+            "description": "Minimum Shares traded"
+          },
+          "max_volume": {
+            "type": "number",
+            "description": "Maximum Shares traded"
+          },
+          "min_turnover": {
+            "type": "number",
+            "description": "Minimum Turnover, TWD"
+          },
+          "max_turnover": {
+            "type": "number",
+            "description": "Maximum Turnover, TWD"
+          },
+          "min_pe_ratio": {
+            "type": "number",
+            "description": "Minimum Price/earnings ratio on the latest four quarters of EPS (only companies with positive earnings have one)"
+          },
+          "max_pe_ratio": {
+            "type": "number",
+            "description": "Maximum Price/earnings ratio on the latest four quarters of EPS (only companies with positive earnings have one)"
+          },
+          "min_dividend_yield": {
+            "type": "number",
+            "description": "Minimum Dividend yield, %, on the latest annual dividend; above 20% is usually a one-off distribution (flagged in notes)"
+          },
+          "max_dividend_yield": {
+            "type": "number",
+            "description": "Maximum Dividend yield, %, on the latest annual dividend; above 20% is usually a one-off distribution (flagged in notes)"
+          },
+          "min_pb_ratio": {
+            "type": "number",
+            "description": "Minimum Price/book ratio"
+          },
+          "max_pb_ratio": {
+            "type": "number",
+            "description": "Maximum Price/book ratio"
+          },
+          "min_revenue_yoy": {
+            "type": "number",
+            "description": "Minimum Latest monthly revenue growth year over year, %"
+          },
+          "max_revenue_yoy": {
+            "type": "number",
+            "description": "Maximum Latest monthly revenue growth year over year, %"
+          },
+          "market": {
+            "type": "string",
+            "enum": [
+              "tse",
+              "otc"
+            ],
+            "description": "Omit for both markets."
+          },
+          "types": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 7,
+            "items": {
+              "type": "string",
+              "enum": [
+                "stock",
+                "etf",
+                "preferred",
+                "etn",
+                "other",
+                "convertible_bond",
+                "warrant"
+              ]
+            },
+            "description": "Default [\"stock\"]. Add \"etf\" to include ETFs."
+          },
+          "date": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "description": "Trading date for price filters. Not allowed with fundamental filters."
+          },
+          "sort_by": {
+            "type": "string",
+            "enum": [
+              "price",
+              "change_percent",
+              "volume",
+              "turnover",
+              "pe_ratio",
+              "dividend_yield",
+              "pb_ratio",
+              "revenue_yoy"
+            ],
+            "description": "Default \"turnover\"."
+          },
+          "order": {
+            "type": "string",
+            "enum": [
+              "asc",
+              "desc"
+            ],
+            "description": "Default \"desc\"."
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 20,
+            "description": "Rows to return. Default 20."
+          }
+        },
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "Screen Taiwan stocks",
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "openWorldHint": true
+      }
+    }
+  ],
+  "serverInfo": {
+    "name": "tw-stock-mcp",
+    "version": "0.2.0"
+  },
+  "protocolVersion": null,
+  "instructions": "Taiwan stock market data from TWSE (上市, market \"tse\") and TPEx (上櫃, market \"otc\"). For a question about one stock, start with get_stock_overview. For the market as a whole, start with get_market_overview (end of day) or get_market_index (intraday). Tools accept codes (\"2330\") or exact Traditional Chinese names (\"台積電\"); use search_security for partial names. The market is detected automatically. Prices and amounts are TWD; dates and times are Asia/Taipei. Each tool states its volume unit: get_quote uses lots (1 lot = 1,000 shares), the end-of-day tools use shares. End-of-day tools default to the latest trading day with published data and say which date they used. Data comes from public exchange endpoints and is for information only, not investment advice.",
+  "durationMs": 1470,
+  "stderr": ""
+}

@@ -1,0 +1,316 @@
+{
+  "format": "smallprint-runread/1",
+  "registry": "npm",
+  "name": "@nightmoose/contractgate-mcp-server",
+  "version": "0.4.2",
+  "integrity": {
+    "dist": "sha512-xOl7a14NSPYwIWjm5nlV4rWImP+3ov+w2hfi29ingTMz2L/wSJbklWbtmKrMjDfGkCI1pnjkWFDCh2rJRKQFLw==",
+    "installed": "sha512-xOl7a14NSPYwIWjm5nlV4rWImP+3ov+w2hfi29ingTMz2L/wSJbklWbtmKrMjDfGkCI1pnjkWFDCh2rJRKQFLw=="
+  },
+  "bin": "node_modules/@nightmoose/contractgate-mcp-server/dist/index.js",
+  "main": null,
+  "resolved": {
+    "zod": "4.6.7",
+    "sdk": null,
+    "ajv": null,
+    "typebox": null
+  },
+  "installScriptsRan": false,
+  "envNames": [
+    "CONTRACTGATE_API_KEY",
+    "CONTRACTGATE_BASE_URL"
+  ],
+  "args": [],
+  "run": {
+    "host": "es-backend",
+    "container": "podman",
+    "image": "docker.io/library/node:22-bookworm-slim",
+    "node": "v22.23.5",
+    "sdk": "1.32.1",
+    "at": "2026-11-27T14:18:00.251Z"
+  },
+  "status": "tools",
+  "tools": [
+    {
+      "name": "infer_contract",
+      "description": "Generate draft DataContractGate YAML from real JSON sample events via POST /contracts/infer. Does not persist. Review and write the YAML to contracts/<name>.yaml before deploying.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Contract name, snake_case, e.g. user_events"
+          },
+          "samples": {
+            "minItems": 1,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "propertyNames": {
+                "type": "string"
+              },
+              "additionalProperties": {}
+            },
+            "description": "1–20 real event objects. Do not invent them."
+          },
+          "description": {
+            "description": "Optional contract description",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "samples"
+        ],
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "validate_events",
+      "description": "Validate events. Pass contract_id to hit POST /v1/ingest/{id} (dry_run defaults true — no audit, quarantine, or usage). Pass yaml_content to hit POST /playground/validate per event (never persists). Exactly one of contract_id or yaml_content. 207/422 responses are returned as data so you can apply each violation's suggestion.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "events": {
+            "minItems": 1,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "propertyNames": {
+                "type": "string"
+              },
+              "additionalProperties": {}
+            },
+            "description": "Event objects to validate"
+          },
+          "contract_id": {
+            "description": "Deployed contract UUID from deploy_contract",
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "yaml_content": {
+            "description": "In-flight contract YAML; uses the playground, never persists",
+            "type": "string"
+          },
+          "dry_run": {
+            "description": "Ingest only. Default true. Set false only after a successful dry run.",
+            "type": "boolean"
+          },
+          "on_fail": {
+            "description": "Ingest only. Default quarantine. drop counts a failure and stores neither a quarantine row nor an audit row.",
+            "type": "string",
+            "enum": [
+              "quarantine",
+              "drop"
+            ]
+          }
+        },
+        "required": [
+          "events"
+        ],
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "deploy_contract",
+      "description": "POST /contracts/deploy — find-or-create by name, insert YAML as stable, deprecate prior stable. 409 if that (name, version) exists: bump version in the YAML. Refused while quarantine is pending. Save the returned contract_id.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Contract name matching the YAML name: field"
+          },
+          "yaml_content": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Full contract YAML"
+          },
+          "source": {
+            "description": "Logical feed name, e.g. app-backend",
+            "type": "string"
+          },
+          "deployed_by": {
+            "description": "Actor recorded on the version row",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "yaml_content"
+        ],
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "get_quarantine",
+      "description": "GET /quarantine — rejected events for the caller's org, newest first, with violation details.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "contract_id": {
+            "description": "Restrict to one contract",
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "limit": {
+            "description": "Default 100, max 500",
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 500
+          },
+          "offset": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "list_contracts",
+      "description": "GET /contracts — identities the API key can see.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "egress_validate",
+      "description": "AISchemaGate structured-output check. POST /egress/{contract_id}. dry_run defaults true — no audit row or quarantine. Returns 200/207/422 so you can read min, max, pattern, enum, and compliance_mode violations and run a bounded auto-repair. Forward response.payload only — never the original body after a block or fail.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "contract_id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "description": "Deployed contract UUID"
+          },
+          "events": {
+            "minItems": 1,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "propertyNames": {
+                "type": "string"
+              },
+              "additionalProperties": {}
+            },
+            "description": "Outbound payload objects to validate"
+          },
+          "disposition": {
+            "description": "Default block. block = drop failing records from payload; fail = reject entire batch; tag = pass through with flags.",
+            "type": "string",
+            "enum": [
+              "block",
+              "fail",
+              "tag"
+            ]
+          },
+          "dry_run": {
+            "description": "Default true. Set false only after a successful dry run — live calls write audit and quarantine rows unless on_fail is drop.",
+            "type": "boolean"
+          },
+          "on_fail": {
+            "description": "Default quarantine. drop counts a failure and stores neither a quarantine row nor an audit row. Ignored when the contract locks on_fail.",
+            "type": "string",
+            "enum": [
+              "quarantine",
+              "drop"
+            ]
+          },
+          "version": {
+            "description": "Pin a specific contract version. Default: latest stable.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "contract_id",
+          "events"
+        ],
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "get_drop_counts",
+      "description": "GET /contracts/{id}/drop-counts. Minute buckets of dropped failures by reason, kept 30 days. Counts and failure metadata only — never record contents.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "contract_id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "description": "Deployed contract UUID"
+          },
+          "hours": {
+            "description": "Lookback in hours. Default 24.",
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 720
+          }
+        },
+        "required": [
+          "contract_id"
+        ],
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "openWorldHint": true
+      }
+    }
+  ],
+  "serverInfo": {
+    "name": "contractgate",
+    "version": "0.4.2"
+  },
+  "protocolVersion": null,
+  "instructions": null,
+  "durationMs": 3297,
+  "stderr": "contractgate MCP server running on stdio\n"
+}
