@@ -1,0 +1,710 @@
+{
+  "format": "smallprint-runread/1",
+  "registry": "npm",
+  "name": "pmclite-mcp",
+  "version": "1.3.0",
+  "integrity": {
+    "dist": "sha512-PZFFoMZ4m7oDPZ1GMui7R5ZjQStmrzTrCmSG1RkJt4uM5fe97d/FHJ3YhMzU1uunIvtzicYIRbCEE1uKD9WFdw==",
+    "installed": "sha512-PZFFoMZ4m7oDPZ1GMui7R5ZjQStmrzTrCmSG1RkJt4uM5fe97d/FHJ3YhMzU1uunIvtzicYIRbCEE1uKD9WFdw=="
+  },
+  "bin": "node_modules/pmclite-mcp/./launcher.js",
+  "main": null,
+  "resolved": {
+    "zod": null,
+    "sdk": null,
+    "ajv": null,
+    "typebox": null
+  },
+  "installScriptsRan": false,
+  "envNames": [],
+  "args": [],
+  "run": {
+    "host": "es-backend",
+    "container": "podman",
+    "image": "docker.io/library/node:22-bookworm-slim",
+    "node": "v22.23.5",
+    "sdk": "1.32.1",
+    "at": "2026-11-28T16:37:17.168Z"
+  },
+  "status": "tools",
+  "tools": [
+    {
+      "name": "get_dashboard",
+      "description": "【只读·概览】一次拿到生产现状汇总，用于回答「今天生产怎么样」「交期达成率多少」「哪道工序工时偏差大」。\n【术语口径】在制=已开工未完工的工单；应开工=存储状态仍是「待排产」但计划开工日已到（含已过期）的工单，是今天最该被看见的一档；逾期=计划完工日已过但未完工；交期达成率=统计期内按期完工工单数÷应完工工单数；产线负荷=已排产工时÷产线可用工时；换型=同一产线从生产一个产品切换到另一个产品所需的停机准备（setupMinutes）次数；工时偏差=(实际工时-标准工时)÷标准工时，正数代表比标准慢。\n【scope】today=今日概览（在制/应开工/待排产/逾期/当日报工量/当日异常数）；kpi=近 N 天 KPI（交期达成率/产线负荷/换型次数/平均延期天数）；labor=工时健康度（全厂平均偏差+偏差最大 Top5 产品与工序）；all=三者合并（返回体最大，非必要不要用）。\n【返回】数值均来自数据库实时计算，没有数据的项返回 0 或「样本不足」，不会估算补齐；工时健康度样本不足时会明确说明。\n【边界】只读。要下钻到具体工单用 query_work_orders，要看某个产品用 query_master_data，要改排程用 preview_schedule + apply_schedule。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "scope": {
+            "type": "string",
+            "enum": [
+              "today",
+              "kpi",
+              "labor",
+              "all"
+            ],
+            "description": "统计范围，默认 today。today=今日概览；kpi=近 N 天排程 KPI；labor=工时健康度；all=三者合并"
+          },
+          "days": {
+            "type": "integer",
+            "description": "kpi / labor 的统计天数，默认 30，范围 7-365（today 忽略）"
+          }
+        }
+      }
+    },
+    {
+      "name": "query_work_orders",
+      "description": "【只读·查询】查工单。传 work_order 返单张详情，不传返列表，用于回答「有哪些单」「WO-0028 什么进度」「哪几张单缺料」。\n【术语口径】工单=一次生产任务的执行单元，一张工单对应一个产品、一个数量、一个交期；工序=工单按工艺路线拆出的加工步骤，用 sequence 序号标识（如 10/20/60），序号越大越靠后；齐套=该工单要用的物料（含 BOM 展开后的半成品与原材料）库存是否足够开工，结论分「齐套/缺料」并给出缺口；L0=单工序工单（整单报工）；L2.5=多工序工单（按工序报工，产出按末道工序完成数计）。\n【include】列表模式传 [\"kit\"] 时，每条工单附带齐套结论（会多查一次库存，条数多时较慢，建议配合 limit 使用）；不传则不带齐套，需要齐套请改用 check_readiness 查具体单。\n【返回】列表：工单号、产品、数量、状态、优先级、产线、计划起止、进度、逾期天数；详情：再加工序进度（每道工序计划数/已报数/剩余数）、齐套结论、剩余数量。\n【边界】只读。改排程用 apply_schedule，报工用 report_progress。查不到时返回空列表并说明筛选条件，不会臆造工单号。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "work_order": {
+            "type": "string",
+            "description": "工单编号（如 WO-0028）或内部 id。传了则返该单详情，其余筛选参数忽略"
+          },
+          "status": {
+            "type": "string",
+            "description": "工单状态：待排产 / 进行中 / 已完成 / 已取消 / active（=待排产+进行中）"
+          },
+          "line": {
+            "type": "string",
+            "description": "产线名称，精确匹配"
+          },
+          "priority": {
+            "type": "string",
+            "enum": [
+              "高",
+              "中",
+              "低"
+            ],
+            "description": "优先级"
+          },
+          "keyword": {
+            "type": "string",
+            "description": "工单号或产品编码/名称模糊搜索"
+          },
+          "include": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "列表模式可传 [\"kit\"] 附带齐套结论"
+          },
+          "limit": {
+            "type": "integer",
+            "description": "每页条数，默认 50，最大 200"
+          },
+          "cursor": {
+            "type": "string",
+            "description": "上一页返回的 nextCursor；没有 nextCursor 表示已到最后一页"
+          }
+        }
+      }
+    },
+    {
+      "name": "query_master_data",
+      "description": "【只读·主数据】查产品 / 物料 / 销售订单三类主数据。带 code 返详情，不带 code 返列表，用于回答「PROD-001 的 BOM 是什么」「有哪些物料」「这个产品用在哪」。\n【术语口径】BOM（物料清单）=生产一个产品所需的物料与用量清单；BOM 展开=沿 BOM 逐层向下递归，把半成品继续拆成它的子件，直到原材料或达到 expand_depth 层数，用于算真实用料与齐套缺口；工艺路线（routing）=该产品要经过的工序序列（序号/工序名/工作中心/单件工时/准备时间/后等待时间）；flowType=工时模型，flow 表示流水线并行（各工序同时推进，整单工时由瓶颈工序决定，不能把各工序工时相加），batch 表示批量串行（各工序依次做完，整单工时≈各工序工时之和）；换型准备=同产线切换产品时的 setupMinutes。\n【include】详情模式可加：bom（BOM 树）、routing（工艺路线，附带 routingWarnings，提示工序工作中心与工单产线矛盾、产线缺配置等数据问题）、cost（单件成本）、labor_deviation（该产品历史工时偏差）。\n【返回】列表：编码、名称、规格、单位、类别、单价、当前库存（产品另含库存与生产模式）；详情按 include 追加。\n【边界】只读。成本口径=当前 BOM 用量×物料单价，不含人工与制造费用，不是财务成本；查不到编码时明确返回未找到，不会用相近编码顶替。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "entity": {
+            "type": "string",
+            "enum": [
+              "product",
+              "material",
+              "sales_order"
+            ],
+            "description": "查询对象：product=产品（成品/半成品）、material=物料、sales_order=销售订单"
+          },
+          "code": {
+            "type": "string",
+            "description": "编码或内部 id。传了返详情，不传返列表"
+          },
+          "include": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "详情模式可加 bom / routing / cost / labor_deviation，可组合"
+          },
+          "expand_depth": {
+            "type": "integer",
+            "description": "BOM 展开层级，默认 3，最大 10"
+          },
+          "keyword": {
+            "type": "string",
+            "description": "编码或名称模糊搜索（列表模式）"
+          },
+          "category": {
+            "type": "string",
+            "description": "物料类别（entity=material 时可用）"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "finished",
+              "semi"
+            ],
+            "description": "finished=成品，semi=半成品（entity=product 时可用）"
+          },
+          "customer": {
+            "type": "string",
+            "description": "客户名称（entity=sales_order 时可用）"
+          },
+          "status": {
+            "type": "string",
+            "description": "状态筛选（销售订单：待生产/生产中/已完成等）"
+          },
+          "limit": {
+            "type": "integer",
+            "description": "每页条数，默认 50，最大 200"
+          },
+          "cursor": {
+            "type": "string",
+            "description": "上一页的 nextCursor"
+          }
+        },
+        "required": [
+          "entity"
+        ]
+      }
+    },
+    {
+      "name": "estimate_hours",
+      "description": "【只读·计算】估算工时，用于回答「这单要做多久」「这道工序几个小时」「排得下吗」。只算不排，不改任何数据。\n【术语口径】有效数量=数量÷良率（yieldRate，默认 1.0，良率越低耗时越长）；单道工序：运行时间=有效数量×单件工时÷60，并按产线模式再分摊（fixed_takt 固定节拍不分摊、flexible_takt 除以并行工位数、single_station 除以并行机台数、batch 按批次数、continuous 按小时流率、project 按人天），占用产能=运行+准备（setupMinutes），完整周期=运行+准备+后等待（postWaitMinutes，不占产能）。\n整单模型由 flowType 决定：flow_overlap（流水线并行）=首件工时+(N-1)×瓶颈工序工时+各工序准备时间之和+换型，各工序同时推进，整单由瓶颈决定；batch_serial（批量串行）=各工序依次做完再流下一道，整单=各工序占用产能串行累加（各自含准备）；batch_serial_downgraded=产品标称流水线但产线只有单工位，并行模型不成立，已自动降级为串行。\n【scope】work_order=按工单已分配产线+产品 flowType 算整单工时与预计完工；process=按指定工序的工作中心算单道工序时长；product=只算单件标准工时，不含数量。\n【返回】含 flowType、hoursModel、总工时（小时）、预计完工时间；calibrate=true 时附带基于历史完工工单的偏差校准系数。\n【边界】只读。flow 产品的单道工序工时**不能相加**当作整单工时（相加会高估数倍），这是该模型最常见的误用；跨线产品 work_order 与 process 合计不一致属正常。要真正排产用 preview_schedule，要判断能否按期用 evaluate_order。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "scope": {
+            "type": "string",
+            "enum": [
+              "work_order",
+              "process",
+              "product"
+            ],
+            "description": "work_order=整单工时；process=单道工序工时；product=单件标准工时"
+          },
+          "work_order": {
+            "type": "string",
+            "description": "工单号或 id。scope=work_order 必填；scope=process 时可作为产线回退依据"
+          },
+          "product": {
+            "type": "string",
+            "description": "产品编码或 id。scope=process / product 必填"
+          },
+          "sequence": {
+            "type": "integer",
+            "description": "工序序号（如 10/20/60）。scope=process 必填；工序名到序号的映射用 query_master_data(include=routing) 查"
+          },
+          "quantity": {
+            "type": "number",
+            "description": "生产数量。scope=process / product 时使用；scope=work_order 默认取工单数量"
+          },
+          "line": {
+            "type": "string",
+            "description": "指定产线，优先级最高（不传则取工单产线→工序工作中心→默认产线）"
+          },
+          "calibrate": {
+            "type": "boolean",
+            "description": "是否附带历史偏差校准，默认 false"
+          }
+        },
+        "required": [
+          "scope"
+        ]
+      }
+    },
+    {
+      "name": "check_readiness",
+      "description": "【只读·齐套】检查一张工单的物料齐套状态，用于回答「缺什么料」「能不能开工」「料什么时候到」。\n【术语口径】齐套=该工单要用的全部物料都满足需求数量，可按计划开工；缺口=需求−当前库存（库存取 inventory.quantity，本系统不做跨工单预留扣减，所以齐套只对这一张单成立，不代表全厂同时开工也够）；在途=已下采购单未到货数量；预计到货=采购单交期；可补产=缺口物料本身是半成品，可以自己生产补上，返回补产所需工时与产能争抢者（同样需要该半成品的其他工单）；etaOverdueDays=在途采购已过交期但仍未到货的天数，大于 0 表示供应商已延期；at_sequence=工序级齐套，只看该工序及之后需要的物料。\n【返回】是否齐套、缺料种类数、每种物料的需求/库存/缺口/在途/预计到货/是否可补产；近 24 小时该工单有缺料异常上报时一并提示。\n【边界】只读。只看当前库存与在途，不做采购建议、不改库存；如需评估「补齐后能不能按期」请接着用 evaluate_order。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "work_order": {
+            "type": "string",
+            "description": "工单号或内部 id"
+          },
+          "at_sequence": {
+            "type": "integer",
+            "description": "工序级齐套（可选）：只看该工序及后续工序所需物料"
+          }
+        },
+        "required": [
+          "work_order"
+        ]
+      }
+    },
+    {
+      "name": "preview_schedule",
+      "description": "【只读·排程预演】按当前产线配置与工作日历，模拟给待排产工单分配产线与起止日期。**不写库**，可反复试算，用于回答「如果现在排，会排到几号」「这单大概什么时候能做完」。\n【术语口径】排程=在有限产线与工时下决定每张工单在哪条线、什么时候开始、什么时候结束；本工具做的是**正向排产**（从可开工时间往后推），不做**倒排**（从交期反推最晚开工日）——要判断交期是否够用请看 evaluate_order 的交期余量与 planSlippageDays；混线=同一产线同一天是否允许排多张单，由「PMC 设置→允许混线」控制：未开启时同产线一天只排一单（串行），开启后可按小时叠加；工时模型见 estimate_hours（flow_overlap / batch_serial / batch_serial_downgraded）。\n【返回】每张工单的建议产线、计划起止日期、工时模型；与前端「一键自动排程 / AI 排产」是同一引擎，同前提结果一致。\n【约束与冻结】硬约束（物料齐套/交期设为硬）会在排程前过滤不满足的工单，并在结果中给出 error 原因；换型/批量只提示、不拦截；计划冻结期内的已排工单保持原日期并作为固定产能占用；进行中工单始终锁定不改日期。\n【情景 A/B 沙盘】传 overrides 可用临时参数再排一次，只影响本次预演、不写库：freeze_days=冻结天数(0-30)、capacity_scale=产能缩放(1.0=当前,0.8=降20%)、constraint_policy={kit,delivery}=soft|hard|off。返回 appliedOverrides 是实际生效值（非法值已忽略/夹紧）。A 用当前配置、B 用覆盖参数各跑一次即可对比交期与产线负荷。\n【边界】只读。结果要落库必须再调 apply_schedule（需用户确认）。预览结果不保证与之后实际排程完全一致——期间新建工单、改日历、改产线都会影响结果。\n【L3 高级排产】配置节假日日历后自动跳休、调休日自动上班；scheduleMode=auto/backward 时交期明确的工单从交期倒排，输出 lateRisk/daysLate 逾期风险；结果含 scheduleLevel（L0/L2/L2.5/L3）标识当前排产成熟度。\n【notes 口径标注】排程结果可能带 notes 数组（向用户转述时一并说明）：「主产线按整单总工时占用，跨工位份额已分摊到 X」=flow 整单占用偏保守；「含工序间等待 N 天」=老化/固化等待已计入完工日但不占产能；「转移批量 N 件/批」=总工时按重叠模型估算、倒排锚点为日粒度近似。这些标注说明估算边界，均为保守方向（不会低估交期）。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "work_order": {
+            "type": "string",
+            "description": "只预演这一张工单（可选；不传则排全部待排产工单）"
+          },
+          "preserve_existing": {
+            "type": "boolean",
+            "description": "是否保留工单原有计划开工日，默认 false"
+          },
+          "overrides": {
+            "type": "object",
+            "description": "情景 A/B 沙盘临时参数：freeze_days=冻结天数(0-30)；capacity_scale=产能缩放(1.0=当前,0.8=降20%)；constraint_policy={kit,delivery}=soft|hard|off",
+            "properties": {
+              "freeze_days": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 30
+              },
+              "capacity_scale": {
+                "type": "number",
+                "minimum": 0.1,
+                "maximum": 3
+              },
+              "constraint_policy": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "apply_schedule",
+      "description": "【写操作·落库】把排程结果写入数据库，会修改工单的产线、计划起止日期与工序窗口，并写变更日志。\n【术语口径】落库=真正改变生产计划，车间据此开工，影响不可忽视；跳过规则=已完成、已取消的工单不动；带 error 的结果项（硬约束拦截）也会被跳过；不传 schedule 时内部按当前配置自动排全部待排产工单（等同于前端「一键自动排程」并保存），硬约束过滤、冻结保护与进行中锁定均已生效。\n【调用前置】必须先 preview_schedule 拿到结果、把「哪几张单、从哪天到哪天、排到哪条线」复述给用户并取得明确确认；用户没确认不得调用。批量排全部工单影响面大，需单独提醒。\n【返回】写入成功的工单数与跳过数、每张单的新产线与起止日期、失败原因（如产线不存在、日历缺失）。\n【边界】只改计划，不改数量、不改 BOM、不报工。要按实际进度重排用 reschedule_from_actuals。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "work_order": {
+            "type": "string",
+            "description": "只落这一张工单（可选；不传则按内部自动排全部待排产）"
+          },
+          "schedule": {
+            "type": "array",
+            "description": "preview_schedule 返回的排程结果（可选）。传了则按此写入，不再重算",
+            "items": {
+              "type": "object"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "reschedule_from_actuals",
+      "description": "【写操作·重排】滚动重排：把已完成工序按实际报工进度钉死，把剩余工作量重新排到产线日历上，用于回答「按现在的进度，这单还赶得上吗」「拖了几天，重排一下」。\n【术语口径】滚动重排=以今天为起点、以已报工的实际完成量为既定事实，只对没做完的部分重新计算起止；钉住=已完成工序的日期与数量不回退、不重算；交期风险=重排后的预计完工日晚于交期时给出风险标记与超出天数。\n【调用前置】写操作，会改工单计划起止与产线；调用前必须复述「哪张单、钉住哪几道工序、剩余多少、重排到几号」并取得用户确认。\n【返回】新起止日期、产线、每道工序的时间窗口、是否越过交期。工序日期是整单窗口内的分解视图（同一函数同源计算，与 preview_schedule / apply_schedule 结果一致）。\n【边界】不改报工数据、不改数量。若用户只是想看「不落库会排到几号」，用 preview_schedule。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "work_order": {
+            "type": "string",
+            "description": "工单号或内部 id"
+          },
+          "from_date": {
+            "type": "string",
+            "description": "重排起始日期 YYYY-MM-DD，默认今天"
+          }
+        },
+        "required": [
+          "work_order"
+        ]
+      }
+    },
+    {
+      "name": "report_progress",
+      "description": "【写操作·报工】给工单（或某道工序）登记实际完工数量与工时，是车间数据的入口。\n【术语口径】报工=把「做完了多少、花了多少小时」记入系统，它直接驱动工单产出、进度、工时偏差与齐套占用的重算；L2.5 多工序工单=必须传 process_sequence，每道工序计划数=工单数量，**工单产出按末道工序的完成数计**，末道没做完则工单产出仍为 0（前面的工序做完只算工序进度）；L0 单工序工单=不传 process_sequence，按整单累计。\n【校验】超量按层级拒绝：L2.5 校验该工序累计不超过工序计划数；L0 校验整单累计不超过计划数；actual_qty 与 actual_hours 都必须大于 0。\n【幂等】client_request_id 相同的请求只生效一次——网络重试必须复用同一个值；不传则没有幂等保护，可能重复计数。\n【调用前置】写操作且不可撤销，调用前必须复述：工单号、工序号、本次数量、本次工时，并取得用户明确确认；数量口径是「合格品数量」，不是投入数。\n【边界】不改工单计划、不改 BOM。报工前建议先 query_work_orders 看该单的工序进度与剩余数量。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "work_order": {
+            "type": "string",
+            "description": "工单编号或 id"
+          },
+          "actual_qty": {
+            "type": "number",
+            "description": "本次报工的合格数量，必须 >0"
+          },
+          "actual_hours": {
+            "type": "number",
+            "description": "本次实际耗用工时（小时），必须 >0"
+          },
+          "client_request_id": {
+            "type": "string",
+            "description": "幂等键（建议 UUID）。同一次提交重试必须复用同一个值"
+          },
+          "process_sequence": {
+            "type": "integer",
+            "description": "工序序号（如 10/20/60）。L2.5 多工序工单必传；L0 工单不传"
+          },
+          "note": {
+            "type": "string",
+            "description": "备注（可选）"
+          }
+        },
+        "required": [
+          "work_order",
+          "actual_qty",
+          "actual_hours"
+        ]
+      }
+    },
+    {
+      "name": "report_incident",
+      "description": "【写操作·异常上报】登记一次生产异常（缺料 / 设备故障 / 质量问题）。这条数据会进入齐套判断与排程影响分析，不是留言板。\n【术语口径】缺料（shortage）=该工单要用的物料不够，会导致无法开工或停线；设备故障（breakdown）=机台/产线不可用；质量问题（quality）=产出不合格或需返工，会影响可用产出与交期。影响时长 minutes=本次异常造成的停工/返工时间，用于后续归因，不确定就不要填。\n【调用前置】写操作，调用前需与用户确认异常类型、关联工单、影响时长。缺料类可只传 type（系统可自行关联缺料明细）；故障与质量类必须写 description（具体现象），不能只填类型。\n【返回】异常记录 id、关联工单、时间。\n【边界】只登记事实，不改工单状态、不改库存、不自动停线。查询历史异常用 query_records(type=incident)。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "work_order": {
+            "type": "string",
+            "description": "关联工单号或 id（可选；全厂性异常可留空）"
+          },
+          "type": {
+            "type": "string",
+            "description": "shortage=缺料 / breakdown=设备故障 / quality=质量问题"
+          },
+          "minutes": {
+            "type": "number",
+            "description": "影响时长（分钟），可选；不确定不要填"
+          },
+          "description": {
+            "type": "string",
+            "description": "具体描述。除缺料外必填"
+          },
+          "reported_by": {
+            "type": "string",
+            "description": "上报人姓名（可选）"
+          }
+        },
+        "required": [
+          "type"
+        ]
+      }
+    },
+    {
+      "name": "query_records",
+      "description": "【只读·流水】查历史流水：报工记录或异常记录，用于回答「今天报了多少工」「这周有哪些异常」「谁在什么时候报的」。\n【术语口径】报工记录=每次提交的数量与工时（一条报工对应一个工序一次提交，不是工单汇总）；异常记录=缺料/故障/质量的登记条目；时间筛选按上报日期（含首尾）。\n【返回】报工：时间、工单、工序、数量、工时、上报人；异常：时间、类型、工单、影响时长、描述、上报人。分页由 nextCursor 控制。\n【边界】只读。汇总统计请用 get_dashboard；单张工单的当前进度请用 query_work_orders。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "report",
+              "incident"
+            ],
+            "description": "report=报工记录；incident=异常记录"
+          },
+          "from": {
+            "type": "string",
+            "description": "起始日期 YYYY-MM-DD（含）"
+          },
+          "to": {
+            "type": "string",
+            "description": "结束日期 YYYY-MM-DD（含）"
+          },
+          "work_order": {
+            "type": "string",
+            "description": "只看该工单（可选）"
+          },
+          "incident_type": {
+            "type": "string",
+            "enum": [
+              "shortage",
+              "breakdown",
+              "quality"
+            ],
+            "description": "异常类型筛选（type=incident 时可用）"
+          },
+          "limit": {
+            "type": "integer",
+            "description": "每页条数，默认 50，最大 200"
+          },
+          "cursor": {
+            "type": "string",
+            "description": "上一页的 nextCursor"
+          }
+        },
+        "required": [
+          "type"
+        ]
+      }
+    },
+    {
+      "name": "evaluate_order",
+      "description": "【只读·评审】判断一张工单「能不能开工 / 能不能按期交」，输出三色结论与待办动作。只评估，不改任何数据。\n【术语口径】四项门禁——①物料齐套（缺口是否有料/在途/可补产）；②产线产能（工时是否排得下）；③交期余量（计划完工日与交期的差值，负数代表已经晚了）；④工时基准（估算所用标准工时是否有历史偏差）；三色结论：green=四门全过可开工；amber=有条件（如料在途、需加班或换线才能赶上）；red=暂不具备开工条件。倒排（从交期反推最晚开工日）本工具不做，但通过 plannedEnd 与 planSlippageDays 给出等效判断：planSlippageDays>0 表示按当前产能会比计划晚几天。\n【dueSource】说明交期从哪来：user=用户指定 / sales_order=销售订单交期 / work_order_plan=工单计划日 / fallback=该单没有真实交期，系统用 today+7 占位。**dueSource=fallback 时不得把结论说成「能按期交付」**，必须先让用户确认真实交期。\n【毛利参考】marginEstimate 字段：参考毛利 = 收入(售价×数量) − 材料成本(含损耗) − 估算工时×人工费率(设置→PMC规则，默认50元/时)；available=false 表示没有关联销售订单的售价，不要编造毛利数字；口径不含制造费用分摊，转述时必须带上这句。\n【返回】结论色、每项门的判断依据、按优先级排序的待办动作、plannedEnd、planSlippageDays。\n【边界】只读。要真排程用 preview_schedule，要落库用 apply_schedule，要看插单影响用 assess_insertion。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "work_order": {
+            "type": "string",
+            "description": "工单号或内部 id"
+          },
+          "requested_qty": {
+            "type": "number",
+            "description": "评审数量（可选，默认取工单数量）"
+          },
+          "due_date": {
+            "type": "string",
+            "description": "评审交期 YYYY-MM-DD（可选，默认取销售订单交期）"
+          },
+          "line": {
+            "type": "string",
+            "description": "指定产线（可选，默认取工单已分配产线）"
+          }
+        },
+        "required": [
+          "work_order"
+        ]
+      }
+    },
+    {
+      "name": "assess_insertion",
+      "description": "【只读·插单评估】评估一张急单插进某条产线后，会挤掉谁、延几天、是否越过交期，并给出四档方案与代价。只评估，不写入。\n【术语口径】插单=在已排好的计划中强行加入一张新单，必然占用产线工时并可能推迟已排工单；四档方案——守=不动已排单，新单排到后面（可能超交期）；拆=把某张已排单拆成两段让出时段；延=接受其他工单顺延 max_shift_days 天；换线=把新单改到别的产线（**只有工艺路线匹配时才可行，不能仅凭目标产线空闲就判定可行**）；影响面=被挤工单的延期天数与是否越过其交期；口径=与界面「插单影响」同源，被挤单按原开工日逐单错开、延期按日历日差（含周末），工时为工序级，且避开冻结单/进行中单/未动单占用的产能；进行中（已开工）与冻结期内的工单不会被顶掉。\n【入参】二选一：给 work_order（已存在的工单）或用 product+quantity 描述一张还没建单的急单；due_date 用于判断新单自身交期风险。\n【返回】受影响的工单清单（原计划 vs 新计划、延期天数、是否超交期）、四档方案及各自代价（延期总天数、换型次数增加、交期风险）、推荐方案与理由。\n【调用前置】只读。用户选定方案后再调 apply_schedule 落库；不得替用户做「牺牲哪张单」的决定，必须把代价摆出来让用户选。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "work_order": {
+            "type": "string",
+            "description": "已有工单号（可选；与 product+quantity 二选一）"
+          },
+          "product": {
+            "type": "string",
+            "description": "新产品编码或 id（可选）"
+          },
+          "quantity": {
+            "type": "number",
+            "description": "数量（与 product 搭配）"
+          },
+          "due_date": {
+            "type": "string",
+            "description": "新单交期 YYYY-MM-DD"
+          },
+          "priority": {
+            "type": "string",
+            "description": "高 / 中 / 低"
+          },
+          "line": {
+            "type": "string",
+            "description": "目标产线（可选，默认取工单已分配产线）"
+          },
+          "anchor_date": {
+            "type": "string",
+            "description": "从哪天开始排（可选，默认今天）"
+          },
+          "max_shift_days": {
+            "type": "integer",
+            "description": "被挤工单可接受的最大顺延天数，默认 3"
+          }
+        }
+      }
+    },
+    {
+      "name": "get_import_schema",
+      "description": "【只读·契约】取回数据导入契约：可导入的表、每张表的字段定义、必填项、编码生成规则、处理顺序。用于「把这批物料/BOM/工单/工艺路线/产线导进系统」——先拿契约，再把用户给的表转成标准 JSON。可导入表：materials/products/bomItems（含 type=process 工艺路线行）/workOrders/inventory/lineConfig（产线配置）。\n【术语口径】导入契约=本系统认可的字段名与类型清单，字段名必须完全一致（中英文列名不会自动映射，需要 AI 按契约转换）；编码生成规则=用户没给物料编码/产品编码时，系统按 AUTO-* 规则生成并在预览中列出；处理顺序=主数据先于引用它的数据（物料→产品→产线→BOM/工艺→工单→库存），否则会因引用不存在而报错。\n【返回】各表字段（名称/类型/是否必填/示例/枚举值）、可导入表清单、处理次序。\n【边界】只读。拿到契约后必须先用 import_data(mode=preview) 让用户看「新增 N / 更新 M / 错误 K」，确认后再 mode=apply。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "name": "import_data",
+      "description": "【写操作·批量导入】把结构化数据批量写入系统，支持 materials（物料）/ products（产品，可带生产参数 mode/processMinutes/flowType）/ bomItems（BOM 行 + type=process 工艺路线行）/ workOrders（工单）/ inventory（库存）/ lineConfig（产线配置）/ calendarConfig（节假日调休日历）/ changeoverMatrix（换型矩阵）八类。\n【工艺路线语义（重要）】bomItems 里 type=process 的行是工艺路线：同一 productCode 的所有 process 行构成该产品完整工艺路线，apply 时按产品整体替换（旧工序全部清除再写入，与软件「保存工艺路线」一致），写入后自动沉淀工序字典（供 suggest_routing 草稿）。预览中会逐条提示被替换的旧工序，必须向用户确认。\n【产线配置语义】lineConfig 是合并式更新：同名产线更新参数、新产线追加，绝不删除现有产线。工序的 workCenter 应与产线名一致，可同批配置。\n【L3 高级排产语义】calendarConfig（holidays=法定休息日、workdays=调休上班日，YYYY-MM-DD 数组）配置后排产自动跳休；changeoverMatrix（default=默认换型分钟、pairs={\"产品ID A|产品ID B\":分钟}，与 workOrders.productId 一致）配置后产线切换产品按矩阵取换型。两者均为合并式更新且互不影响：只覆盖请求里出现的字段/键。未配置时排产行为与 L2.5 完全一致——这两项是「数据长出来的高级能力（L3）」，用户没提不要主动推销。\n【术语口径】叠加式 upsert=按编码匹配，存在则更新、不存在则新增（工艺路线行除外，见上）；字段级 merge=只覆盖请求里出现的字段（products 生产参数与产线参数如此）；幂等键=同一批数据重试时复用同一个 idempotency_key。\n【调用顺序（强制）】① get_import_schema 取契约 → ② import_data(mode=preview) 得到「新增 N / 更新 M / 错误 K」与字段级差异 → ③ 把统计与错误逐条复述给用户并取得明确确认（整体替换工艺路线时必须单独强调） → ④ import_data(mode=apply, idempotency_key=UUID)。跳过预览直接 apply 属于违规调用。\n【错误处理】有错误行时整批不写入（事务），需修正后重试；不要自行删改用户数据「凑」进契约。\n【边界】写操作。不改已有数据以外的内容、不删行（工艺路线整体替换除外）；导入后如触发免费版额度上限会被拒绝并提示升级，这是正常业务限制而非故障。\n【宽松导入】materials 的 unit 缺失时默认「个」并在回执里 warning 提示，不要为缺单位追问用户；code 缺失时按 name+spec 匹配现有物料，匹配不到自动生成 AUTO-MAT-XXXXX（批内保证唯一）。同一份表重复导入是安全的：会按 name+spec 命中已有物料并更新，不会产生重复。\n【整表多区块】用户可能丢来一张混排的排程总表（同一 Sheet 里竖着堆多个区块：参数区、订单区、排程甘特区、负荷统计区）。此时不要整表一次性导入，也不要要求用户拆表：① 自己按区块切开，判断每个区块属于哪张表（订单/工单区→workOrders，料号品名区→materials 等）；② 每个区块单独走一遍 preview。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": [
+              "preview",
+              "apply"
+            ],
+            "description": "preview=只预览不写库；apply=执行写入（必须先 preview 且用户确认）"
+          },
+          "idempotency_key": {
+            "type": "string",
+            "description": "幂等键（UUID）。mode=apply 时必填，同一批数据重试复用同一个值"
+          },
+          "data": {
+            "type": "object",
+            "description": "按 get_import_schema 契约组织的表数据，key 为表名"
+          }
+        },
+        "required": [
+          "mode",
+          "data"
+        ]
+      }
+    },
+    {
+      "name": "explain_delay",
+      "description": "【只读·延期归因】解释一张工单为什么晚了/为什么会晚，给出主因与证据。用户说「这单为什么晚了」「耽误在哪」「还能不能补救」时使用。\n【为什么必须用本工具】延期原因不要自己推理。缺料、到点没开工、工序超期、工时超估、完工待入库、排程过紧六类原因由系统按固定优先级判定，每条都带具体数值证据。不要拿 query_work_orders 的返回自行猜测原因——那样会把「工序滞后」说成「缺料」，用户按错的结论去救火。\n【术语口径】滑期天数=计划完工日到今天的自然日差，正数=已晚；主因=按「完工待入库 → 到点没开工 → 缺料 → 工序超期 → 工时超估 → 排程过紧」的顺序取第一条命中；工序超期=某工序的计划完工日已过但状态不是 done；工时超估=实际工时超计划 30% 以上。\n【输入】work_order 必填，工单号或 ID 都可以。\n【输出】是否延期、滑期天数、工序进度（完成数/总数/当前工序）、计划与实工时对比、主因（label + evidence）、其他叠加原因、一条建议动作。\n【边界】只读，不改排程、不写库。未延期时 isLate=false，直接告诉用户「没晚」即可，不要为了凑答案硬编原因。本工具只解释「为什么晚」，不替代 evaluate_order（这单能不能交）和 check_readiness（缺什么料）。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "work_order": {
+            "type": "string",
+            "description": "工单号（如 WO-0001）或工单 ID"
+          }
+        },
+        "required": [
+          "work_order"
+        ]
+      }
+    },
+    {
+      "name": "suggest_purchase",
+      "description": "【只读·采购建议】算出未来 N 天该买什么料、各买多少、什么时候必须到。用户说「缺的料什么时候下单」「该采购什么」「再不下单来不来得及」时使用。\n【为什么不自己算】净需求=毛需求−现存−在途，要先把所有未完工工单按 BOM 展开再按物料聚合，毛需求按 BOM 行损耗率放大（用量×(1+损耗率)），手算极易漏行、串行或把同一张工单算两次。必须用本工具，不要拿 query_master_data 的库存数自行相减。\n【术语口径】毛需求=未完工工单剩余量（quantity − actualQty）× BOM 用量，沿 BOM 递归多层展开（半成品经 subproduct 行继续拆到原材料，循环引用自动跳过）；现存量=inventory.quantity；在途=未完成/未取消采购单的（quantity − receivedQuantity）；净缺口=毛需求−现存−在途，大于 0 才列出。\n【输入】horizon_days 看多少天内要开工的工单，默认 14（1~180）；limit 最多返回几项，默认 20。\n【输出】逐项：物料编码/名称、毛需求、涉及几张工单与最早需求日、现存、在途及预计到货日、净缺口、建议下单量。在途到货日晚于需求日时 inTransitLate=true，要单独提醒「这部分赶不上」。\n【边界】只建议、不下单——本工具不创建采购单、不改库存、不写库。结果不含供应商提前期与最小起订量，回复时必须转述这句，不要替用户承诺具体下单日期。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "horizon_days": {
+            "type": "integer",
+            "description": "看未来多少天内要开工的工单，默认 14，范围 1~180"
+          },
+          "limit": {
+            "type": "integer",
+            "description": "最多返回几项物料，默认 20，范围 1~100"
+          }
+        },
+        "required": []
+      }
+    },
+    {
+      "name": "suggest_routing",
+      "description": "【只读·工艺路线草稿】为新产品出一份候选工艺路线（工序顺序、产线、单件工时），来自本厂沉淀的工序字典，按产品 BOM 物料类目匹配。用户说「这个新品怎么排工序」「配一下工艺路线」「像不像上次那个产品」时使用。\n【为什么不自己编】工时和工序顺序来自本厂历史工艺（字典），编出来的工时没有依据；字典由软件在每次保存工艺路线时自动沉淀，含平均工序位置与使用频次，按类目匹配打分。\n【术语口径】草稿置信度=类目重合×2+使用频次的加权，仅供参考；matchedCategories 是匹配上的 BOM 类目；draftProcesses 顺序按字典平均序位（头道工序在前）。如果该产品已有工艺路线（existingProcessCount>0），草稿只作对照，不要建议覆盖。\n【输入】product 必填（产品 id 或编码）；limit 最多返回几道工序，默认 15（1~30）。\n【输出】候选工序列表（序号/工序名/产线/单件工时/准备工时/置信度/依据）、可参考的相似产品、工序字典规模。\n【边界】dry-run 只读，绝不写库；草稿必须转述「这是草稿，需人工在软件「BOM → 工艺路线」里核对保存才生效」，不要替用户确认工艺。字典为空时明确说「先在软件里保存几条工艺路线再试」。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "product": {
+            "type": "string",
+            "description": "产品 id 或产品编码，如 P001"
+          },
+          "limit": {
+            "type": "integer",
+            "description": "最多返回几道候选工序，默认 15，范围 1~30"
+          }
+        },
+        "required": [
+          "product"
+        ]
+      }
+    },
+    {
+      "name": "check_change_impact",
+      "description": "【只读·变更影响评估】回答「改这个 BOM 会怎样」：改用量/改损耗/加一行/删一行之后，哪些在产工单受影响、哪些已经领了料、需求变多少、缺口变多少、在途采购要不要动、有没有替代料、单件材料成本变多少。用户拿来一张 ECN 变更单、说「客户要换料」「用量从 2 改 2.5」「这个料想删掉」时使用。\n【为什么必须用】影响面要按 BOM 多层展开、再乘每张在产工单的剩余量、再扣现存与在途，还要区分「已领料/部分领料」的工单——手工算必然漏。不要把本工具当写操作：它不写库、不改 BOM、不建 ECN 单，只出评估。\n【输入】product 必填，产品 id 或编码；changes 必填，数组，每项 {op: update|add|delete, material: 物料id或编码或名称, quantity?: 新用量, lossRate?: 新损耗率(0~1), alternates?: [{materialId, ratio, note}]}。update/delete 只能改产品本层 BOM 的物料行；物料在半成品里时会报错并指出是哪个半成品，需对该半成品单独评估。\n【输出】product、activeWorkOrders（在产工单数）、remainingQty、pickedWorkOrders（已领料工单数）、changes（逐条前后值）、workOrders（逐单状态/剩余/是否已领料/领料单号）、materials（逐料单件前后用量、需求变化、现存、在途、缺口前后、newShortage/clearedShortage、alternates 含库存与是否够）、purchaseImpact（在途采购单与建议动作）、cost（单件材料成本前后与变化）、summary、warnings。\n【怎么用结果说话】先给结论（影响几张工单、缺不缺料、成本涨多少），再给已领料工单的处理建议（已领按旧 BOM，需补料/退料），最后给在途采购动作。替代料只做建议，不要说已经替换。所有落库动作都要人确认后在软件里做。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "product": {
+            "type": "string",
+            "description": "产品 id 或编码"
+          },
+          "changes": {
+            "type": "array",
+            "description": "改动列表，至少一条",
+            "items": {
+              "type": "object",
+              "properties": {
+                "op": {
+                  "type": "string",
+                  "enum": [
+                    "update",
+                    "add",
+                    "delete"
+                  ]
+                },
+                "material": {
+                  "type": "string",
+                  "description": "物料 id / 编码 / 名称"
+                },
+                "quantity": {
+                  "type": "number",
+                  "description": "新用量（update/add 用）"
+                },
+                "lossRate": {
+                  "type": "number",
+                  "description": "新损耗率 0~1（可选）"
+                },
+                "alternates": {
+                  "type": "array",
+                  "description": "替代料（可选）",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "materialId": {
+                        "type": "string"
+                      },
+                      "ratio": {
+                        "type": "number"
+                      },
+                      "note": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "materialId"
+                    ]
+                  }
+                }
+              },
+              "required": [
+                "op",
+                "material"
+              ]
+            }
+          }
+        },
+        "required": [
+          "product",
+          "changes"
+        ]
+      }
+    },
+    {
+      "name": "daily_brief",
+      "description": "【只读】生成今日生产简报，用于每天早会/群日报。汇总：今日计划（按产线排序的工单与剩余量）、在产张数、超期工单及落后天数、今日到货采购单、缺料 Top（按 BOM 多层展开含损耗，扣现存与在途）、今日异常、近 7 天 BOM 变更次数。用户说「今天要干什么」「出个生产日报」「早会要看什么」「有什么要出事的」时使用。\n【为什么必须用】数字要从本机库里现算：缺料口径涉及多层 BOM、损耗率、在途采购；超期要按剩余量判断。不要凭记忆或上一轮结果回答。\n【输入】horizon_days 可选，缺料展望天数，默认 7（1~60）。\n【输出】date、weekday、todayPlan、todayPlanCount、todayQty、inProgress、overdue、overdueCount、arrivals、arrivalsCount、incidents、incidentCount、shortages、shortageCount、changesThisWeek。返回为可直接发群的 Markdown 文本。\n【怎么用结果说话】先给一行结论（今天几张、超期几张、缺料几项），再列需要人拍板的事（催料、调序、停线）。本工具只读，不发消息；要真正推到群里请在桌面端「消息通知 → 每日简报」配置时间，或手动点「立即推送」。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "horizon_days": {
+            "type": "integer",
+            "description": "缺料展望天数，默认 7"
+          }
+        },
+        "required": []
+      }
+    },
+    {
+      "name": "shortage_forecast",
+      "description": "【只读推演】停工待料预测：把在产工单的物料需求按「哪天要」摊到日历上，逐日净算「期初库存 + 当日到货 − 当日需求」，算出哪天余额转负（= 停线日）、缺哪个料、催哪张采购单、要提前几个工作日。\n【与 suggest_purchase 的分工】suggest_purchase 答「该买什么、买多少」（总量净缺口）；本工具答「哪天停、催谁、提前几天」（时点推演）。用户问「这周会不会停线」「哪张采购单要催」「停线会影响哪些单」「采购晚到三天会怎样」时用本工具。\n【口径】需求日：物料行绑了 requiredAtSequence 且工单有工序日期 → 用该工序开工日；否则按工单开工日（未排程按今天）。需求 = BOM 用量 ×(1+损耗率)× 工单剩余量。半成品有净库存不产生需求，不足才向下拆原材料。\n【输出】停线日历（日期 + 工单 + 缺料明细 + 在途可救/需新下单）、催货清单（采购单、供应商、必须到货日、提前天数、影响工单）、新下单清单（提前期、最早到货、还差几天）、数据成熟度提示。\n【边界】只算料，不算人/设备；只读不改数据，不要据此直接改工单日期，改期请用 preview_schedule/apply_schedule。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "horizon_days": {
+            "type": "integer",
+            "description": "展望天数，默认 14（1~180）"
+          },
+          "work_order": {
+            "type": "string",
+            "description": "只算这一张工单（工单号或 id，可选）"
+          },
+          "lead_time_days": {
+            "type": "integer",
+            "description": "采购提前期天数（可选；不传用 pmcSettings.defaultLeadTime，默认 3）"
+          },
+          "limit": {
+            "type": "integer",
+            "description": "最多返回几张停线工单/几条下单建议，默认 20"
+          }
+        }
+      }
+    }
+  ],
+  "serverInfo": {
+    "name": "pmclite",
+    "version": "1.3.0"
+  },
+  "protocolVersion": null,
+  "instructions": null,
+  "durationMs": 1219,
+  "stderr": "[pmclite-mcp] 静态兜底模式：未找到桌面主程序，连接保持可用，工具调用返回安装引导。\n[pmclite-mcp] 客户端握手完成（静态兜底模式）\n"
+}
