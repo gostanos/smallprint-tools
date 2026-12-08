@@ -1,0 +1,1951 @@
+{
+  "format": "smallprint-runread/1",
+  "registry": "npm",
+  "name": "lightroom-agent",
+  "version": "0.4.0",
+  "integrity": {
+    "dist": "sha512-j646Fo/h1VvLxjBwuQq0uE5/djck6dUDJlvAIOb1wgx1KP5GRKK23o2sVztG7TFKkbUGF+x7WOtdaDzrTEiP2g==",
+    "installed": "sha512-j646Fo/h1VvLxjBwuQq0uE5/djck6dUDJlvAIOb1wgx1KP5GRKK23o2sVztG7TFKkbUGF+x7WOtdaDzrTEiP2g=="
+  },
+  "bin": "node_modules/lightroom-agent/dist/index.js",
+  "main": "dist/index.js",
+  "resolved": {
+    "zod": "4.6.7",
+    "sdk": null,
+    "ajv": "8.20.0",
+    "typebox": null
+  },
+  "installScriptsRan": false,
+  "envNames": [],
+  "args": [],
+  "run": {
+    "host": "es-backend",
+    "container": "podman",
+    "image": "docker.io/library/node:22-bookworm-slim",
+    "node": "v22.23.5",
+    "sdk": "1.32.1",
+    "at": "2026-12-07T12:15:37.572Z"
+  },
+  "status": "tools",
+  "tools": [
+    {
+      "name": "search_photos",
+      "description": "Search photos using intersecting Library filters (paginated): filename, keywords, rating, capture date, camera, lens, ISO, focal length, flag, color label, edited status, file type and folder. Provide at least one filter to improve performance on large catalogs. The hidden photos of a collapsed stack are not searched; a warning names the stack tops on the page. Rules: start_date and end_date must be real calendar dates; start_date must be on or before end_date.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "include_path": {
+            "type": "boolean",
+            "description": "Include each photo file path (default false). Rows always include photo_id, filename, rating (0 = unrated), flag, color_label and date_time_original, and stack (position, is_collapsed, top_photo_id) for a stacked photo."
+          },
+          "filename": {
+            "type": "string",
+            "description": "Search by filename (partial match)"
+          },
+          "keywords": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1,
+            "description": "Search by keywords"
+          },
+          "rating": {
+            "type": "integer",
+            "description": "Filter by star rating (0-5)",
+            "minimum": 0,
+            "maximum": 5
+          },
+          "start_date": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "description": "Start date (YYYY-MM-DD)"
+          },
+          "end_date": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "description": "End date (YYYY-MM-DD)"
+          },
+          "camera": {
+            "type": "string",
+            "pattern": "\\S",
+            "description": "Exact camera name indexed by Lightroom"
+          },
+          "lens": {
+            "type": "string",
+            "pattern": "\\S",
+            "description": "Exact lens name indexed by Lightroom"
+          },
+          "iso": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "maximum": 1.7976931348623157e+308,
+            "description": "Exact ISO speed rating"
+          },
+          "focal_length": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "maximum": 1.7976931348623157e+308,
+            "description": "Exact focal length in millimeters (not the 35mm equivalent)"
+          },
+          "flag": {
+            "type": "string",
+            "enum": [
+              "pick",
+              "reject",
+              "none"
+            ],
+            "description": "Filter by pick flag"
+          },
+          "color_label": {
+            "type": "string",
+            "enum": [
+              "red",
+              "yellow",
+              "green",
+              "blue",
+              "purple",
+              "none"
+            ],
+            "description": "Filter by Library color label"
+          },
+          "edited": {
+            "type": "boolean",
+            "description": "Whether the photo has develop adjustments"
+          },
+          "file_type": {
+            "type": "string",
+            "enum": [
+              "DNG",
+              "RAW",
+              "JPG",
+              "TIFF",
+              "PNG",
+              "PSD",
+              "VIDEO",
+              "PSB",
+              "AVIF",
+              "JXL"
+            ],
+            "description": "Lightroom file format; camera raw formats use RAW"
+          },
+          "folder": {
+            "type": "string",
+            "pattern": "\\S",
+            "description": "Folder text, including parent folders shown in Lightroom's Folders panel (contains all words)"
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Max photos to return (default 100)"
+          },
+          "offset": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Number of photos to skip (default 0)"
+          }
+        },
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "resolve_file_names",
+      "description": "Find the photo ids of a list of file names in one call and write them to a JSON file, keeping the answer out of the reply. Each name is compared whole, extension included, with every catalog photo's file name, ignoring letter case and the composed or decomposed form of accented letters; a part of a name never matches, unlike search_photos' filename filter. The file, photo-ids.json in folder, holds resolved (each name that exactly one photo has, mapped to its photo_id), missing (the names no photo has) and ambiguous (each name several photos have, mapped to its candidates, search_photos rows with path); a master and its virtual copies share a file name, so they are ambiguous. Returns folder and file {path, bytes}. Names not examined within 20 s are remaining, as given: resend exactly those; the error names what stopped the call. A call cancelled before the file write starts writes no file and leaves every name remaining. If the file cannot be written there is no file, and every name is remaining with the cause in the error. A folder path that names a file fails the call before anything is read. A missing folder you named is created at the first file write and can stay, empty, if that write fails; the per-call temporary folder is created at the first file write and removed if it ends without a file. No folder is created before the first file write. The call only creates files: a name already taken gets -2, -3 and so on, so no file is overwritten. A file a write error cut short is removed; when its removal cannot be confirmed, the call is unknown and its error names the file after \"written before this stopped:\". When you are done, delete the whole folder only when it is the per-call temporary one; in a folder you named, delete only the files the reply lists. Catalog unchanged. Rules: folder must be an absolute path.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "file_names": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "minItems": 1,
+            "maxItems": 1000,
+            "description": "File names with their extension, such as DSC_0412.ARW, in any letter case"
+          },
+          "folder": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Absolute path of the folder to write into, created if missing (default: a new folder for this call under the system temporary directory)"
+          }
+        },
+        "required": [
+          "file_names"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "get_selected_photos",
+      "description": "Get currently selected photos in Lightroom (or filmstrip if no selection). Paginated.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "include_path": {
+            "type": "boolean",
+            "description": "Include each photo file path (default false). Rows always include photo_id, filename, rating (0 = unrated), flag, color_label and date_time_original, and stack (position, is_collapsed, top_photo_id) for a stacked photo."
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Max photos to return (default 100)"
+          },
+          "offset": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Number of photos to skip (default 0)"
+          }
+        },
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "get_photo_metadata",
+      "description": "Read 1-100 photos, field names in snake_case: uuid, path, filename, file_format, file_size, rating (0 = unrated), flag and color_label in the set_rating_and_flag/set_color_label values, keywords/nested keyword_paths, EXIF, capture_time (ISO 8601 as the file gives it) beside Lightroom's formatted date_time_original/date_time_digitized, dimensions and cropped_dimensions as width/height numbers, title/caption/headline, GPS latitude/longitude/altitude, IPTC sublocation/city/state_province/country/iso_country_code, copyright and accessibility alt_text/extended_description (omitted when empty); export_photo_metadata writes the same row. Develop settings are read with get_develop_settings. photo_id and related ids are catalog-local strings. is_virtual_copy marks copies; optional virtual_copy holds master_photo_id and copy_name, or a master's copy_photo_ids. Optional folder stack holds position (top=1), is_collapsed, top_photo_id and ordered member_photo_ids.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "photo_ids": {
+            "type": "array",
+            "items": {
+              "type": [
+                "integer",
+                "string"
+              ],
+              "minimum": 1,
+              "pattern": "^(?:[1-9][0-9]*$|/|[A-Za-z]:[\\\\/]|\\\\\\\\)"
+            },
+            "minItems": 1,
+            "maxItems": 100,
+            "description": "1 to 100 photo IDs or file paths; returns photos in request order; unknown identifiers are not_found. Repeated identifiers produce repeated entries."
+          },
+          "lens_profile": {
+            "type": "boolean",
+            "description": "Add lens_profile to each found photo: the lens profile in its saved develop settings, as Lightroom stores it: enabled (a boolean here; get_develop_settings returns the stored LensProfileEnable 0/1), setup (LensDefaults, Auto or Custom), name, filename, embedded, distortion_scale and vignetting_scale (0-200, 100 is the profile's own amount); a key the photo does not carry is left out; a photo with none of them gets {}. A photo whose group could not be read (the read failed, the photo left the catalog meanwhile, or the call got no Develop turn) keeps its metadata and is listed in failed, so the outcome is partial. Reading develop settings waits for the Develop calls before it, as every read of a photo's develop state does; without lens_profile this tool does not wait."
+          }
+        },
+        "required": [
+          "photo_ids"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "get_photo_preview",
+      "description": "Lightroom-rendered JPEG with Develop edits (raw supported). region crops the rendered frame after develop crop/rotation: normalized x/y/width/height, origin top-left, x right, y down. width/height/bytes are actual; requested_size is the edge asked of Lightroom; scaled_by_server is true when the server scaled Lightroom's larger image down. Lightroom sometimes answers that it has no preview pixels for a photo, typically right after a change; the call asks again for about 20 s and, if it still has none, fails with that reason: ask again later. The photo open in Develop gets no thumbnail, since Lightroom's thumbnail there can be stale or an enlarged low-resolution copy: it fails at once, naming render_photo; for that photo take one look before editing and one after, not one per step. Lightroom's preview cache can answer with an enlargement of a smaller cached preview, most often on a cropped photo, without saying so; judge fine sharpness with get_photo_detail. See size for cost/edge rules. Rules: region must fit within the rendered frame (x + width and y + height at most 1).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "photo_ids": {
+            "type": "array",
+            "items": {
+              "type": [
+                "integer",
+                "string"
+              ],
+              "minimum": 1,
+              "pattern": "^(?:[1-9][0-9]*$|/|[A-Za-z]:[\\\\/]|\\\\\\\\)"
+            },
+            "minItems": 1,
+            "maxItems": 1,
+            "description": "One photo ID or file path"
+          },
+          "size": {
+            "description": "Longest edge returned: cull is 864, review 1728, sizes Lightroom 16.0 renders itself for 3:2 raws, so they usually arrive without resampling; numeric 64-2048 means exactly that edge; default cull, the frequent call. The server scales a larger Lightroom image down to this edge, at most 2000px, within 3.5 MiB; a smaller image is returned as Lightroom made it. cull is for choosing among frames, review for a whole-frame look at rendering, tone and mask edges. Image tokens grow with pixel area (Claude: about width x height / 750) and repeat each turn in history.",
+            "oneOf": [
+              {
+                "type": "number",
+                "minimum": 64,
+                "maximum": 2048
+              },
+              {
+                "type": "string",
+                "enum": [
+                  "cull",
+                  "review"
+                ]
+              }
+            ]
+          },
+          "region": {
+            "type": "object",
+            "additionalProperties": false,
+            "description": "Rectangle within the rendered preview, including its develop crop and displayed orientation. Pixel bounds round outward. Region calls request a larger source by dividing size by the longest normalized side, capped at 2048; requested_size reports that source request. A source over 2000px is scaled to 2000px before the crop; otherwise its pixels are cut as Lightroom rendered them.",
+            "properties": {
+              "x": {
+                "type": "number",
+                "minimum": 0,
+                "exclusiveMaximum": 1
+              },
+              "y": {
+                "type": "number",
+                "minimum": 0,
+                "exclusiveMaximum": 1
+              },
+              "width": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "maximum": 1
+              },
+              "height": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "maximum": 1
+              }
+            },
+            "required": [
+              "x",
+              "y",
+              "width",
+              "height"
+            ]
+          }
+        },
+        "required": [
+          "photo_ids"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "get_photo_detail",
+      "description": "Cut 1-4 regions from a full-resolution render of a photo with its current Develop settings, one rendered pixel per returned pixel, to judge sharpness of a detail such as the nearest eye. The render is a temporary export (JPEG quality 100, sRGB, output sharpening off, no catalog add), deleted before the call returns (one left by a timed-out or cancelled call, by a later detail call); it takes seconds, and a render that starts while another export or detail render or apply_guided_upright (from before it opens the photo until it ends) runs is refused, not queued. Its first step reads the cropped frame and waits for the Develop calls before it, as every read of a photo's develop state does; the render runs alongside them. Each export adds one Export history step to the photo and marks it exported (a refused call adds neither), so summarize_develop_settings' exported_only counts it; Develop settings and pixels stay unchanged unless the AI Updates Recommended dialog updates the photo (below), and no cached preview, selection or module changes. Returns photo_id, crop_jpeg_quality (95), per region its pixel box in the render and the image (JPEG 95), plus render {width, height, jpeg_quality, color_space, output_sharpening, source, left_on_photo}: source says how the render was made, a string (\"export\" today); left_on_photo says what the render left on the photo, a list of phrases (\"one Export history step\", \"the exported mark\"). A region larger than max_edge, measured against the cropped frame get_crop reports, is refused before the render with the largest normalized size this photo allows; nothing is scaled. A photo whose AI settings Lightroom reports as out of date is failed with nothing exported: run update_ai_settings on it, then call again. If that check raises an error, the export goes ahead with a warning. Lightroom's AI Updates Recommended dialog can still appear, for example when the settings go out of date after the check, and blocks the call until it is answered; it offers to update the photos (\"Updating may visibly change the photos.\") or to export with the existing settings. Cancel is unknown and names one Export history step and the exported mark, though neither was added in the two cases seen (Lightroom Classic 16.0.1 on macOS); a timeout while the dialog is open is unknown. A call refused before the render for another reason (such as an unknown photo, the cropped frame not read, a region over max_edge or a running export) is failed with nothing left; an error once the render started is unknown and names the export and what it leaves on the photo. Rules: every region must fit within the rendered frame (x + width and y + height at most 1).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "photo_ids": {
+            "type": "array",
+            "items": {
+              "type": [
+                "integer",
+                "string"
+              ],
+              "minimum": 1,
+              "pattern": "^(?:[1-9][0-9]*$|/|[A-Za-z]:[\\\\/]|\\\\\\\\)"
+            },
+            "minItems": 1,
+            "maxItems": 1,
+            "description": "One photo ID or file path"
+          },
+          "regions": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 4,
+            "description": "Rectangles in the displayed frame after develop crop and rotation, normalized like get_photo_preview's region; pixel bounds round outward",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "x": {
+                  "type": "number",
+                  "minimum": 0,
+                  "exclusiveMaximum": 1
+                },
+                "y": {
+                  "type": "number",
+                  "minimum": 0,
+                  "exclusiveMaximum": 1
+                },
+                "width": {
+                  "type": "number",
+                  "exclusiveMinimum": 0,
+                  "maximum": 1
+                },
+                "height": {
+                  "type": "number",
+                  "exclusiveMinimum": 0,
+                  "maximum": 1
+                }
+              },
+              "required": [
+                "x",
+                "y",
+                "width",
+                "height"
+              ]
+            }
+          },
+          "max_edge": {
+            "type": "integer",
+            "minimum": 64,
+            "maximum": 2048,
+            "description": "Largest region edge in pixels (default 1024). Keep it within what your model receives without downscaling; the server cannot know that limit."
+          }
+        },
+        "required": [
+          "photo_ids",
+          "regions"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "render_photo",
+      "description": "Render one photo's whole frame, after crop and rotation, with its current Develop settings by a temporary export (JPEG quality 80, sRGB, output sharpening off, no catalog add) at the requested long edge, never enlarged; any photo, the one open in Develop included, whose thumbnail the preview tools refuse. Returns photo_id, width, height, bytes, jpeg_quality, left_on_photo and the image, which is Lightroom's JPEG unchanged: a rendition over 3.5 MiB is not re-encoded but answered unknown, so ask for a smaller size. Each export adds one Export history step to the photo and marks it exported (left_on_photo: \"one Export history step\", \"the exported mark\"; a refused call adds neither); Develop settings and pixels stay unchanged unless the AI Updates Recommended dialog updates the photo (below). For the photo open in Develop, take one look before editing and one after, not one per step. Like other writes it first commits a slider change pending in Develop, then renders the saved settings the export reads: a slider still moving or an AI update still pending may be missing. It runs alongside Develop calls. While this plug-in's export_photos, get_photo_detail, apply_guided_upright (from before it opens the photo until it ends) or another render_photo runs, it is refused, not queued, with nothing written; an export started from Lightroom's own menu does not take that lock, and the lock lapses 300 s after the running export last started a photo, though a still-open export session or dialog can make the next rendition wait or time out. A photo whose AI settings Lightroom reports as out of date is failed with nothing exported: run update_ai_settings on it, then call again. If that check raises an error, the export goes ahead with a warning. Lightroom's AI Updates Recommended dialog can still appear, for example when the settings go out of date after the check, and blocks the call until it is answered; it offers to update the photos (\"Updating may visibly change the photos.\") or to export with the existing settings. Cancel is unknown and names one Export history step and the exported mark, though neither was added in the two cases seen (Lightroom Classic 16.0.1 on macOS); a timeout while the dialog is open is unknown. A call refused before the render for another reason (such as an unknown photo or a running export) is failed with nothing left; an error once the render started is unknown and names the export and what it leaves on the photo.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "photo_ids": {
+            "type": "array",
+            "items": {
+              "type": [
+                "integer",
+                "string"
+              ],
+              "minimum": 1,
+              "pattern": "^(?:[1-9][0-9]*$|/|[A-Za-z]:[\\\\/]|\\\\\\\\)"
+            },
+            "minItems": 1,
+            "maxItems": 1,
+            "description": "One photo ID or file path"
+          },
+          "size": {
+            "description": "Long edge of the rendition: cull is 864, review 1728, the default; numeric 64-2048 means that edge. A photo whose cropped frame is smaller is rendered at its own size. Image tokens grow with pixel area (Claude: about width x height / 750) and repeat each turn in history.",
+            "oneOf": [
+              {
+                "type": "number",
+                "minimum": 64,
+                "maximum": 2048
+              },
+              {
+                "type": "string",
+                "enum": [
+                  "cull",
+                  "review"
+                ]
+              }
+            ]
+          }
+        },
+        "required": [
+          "photo_ids"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "get_photo_previews",
+      "description": "Get JPEG thumbnails for 1–20 photos in input order for culling. Each preview names its photo_id and 1-based image_index, with width, height, bytes and scaled_by_server as in get_photo_preview; a photo that cannot be rendered is failed, the others still arrive; a photo Lightroom answers it has no preview pixels for is asked again within the time, which can leave the photos after it remaining. Total budget 8 MiB. Photos not reached by 20 s or beyond the budget are remaining; resend them. The photo open in Develop gets no thumbnail, since Lightroom's thumbnail there can be stale or an enlarged low-resolution copy: it fails at once, naming render_photo; for that photo take one look before editing and one after, not one per step. Lightroom's preview cache can answer with an enlargement of a smaller cached preview, most often on a cropped photo, without saying so; judge fine sharpness with get_photo_detail. Catalog unchanged.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "photo_ids": {
+            "type": "array",
+            "items": {
+              "type": [
+                "integer",
+                "string"
+              ],
+              "minimum": 1,
+              "pattern": "^(?:[1-9][0-9]*$|/|[A-Za-z]:[\\\\/]|\\\\\\\\)",
+              "description": "Photo ID or file path"
+            },
+            "minItems": 1,
+            "maxItems": 20,
+            "description": "Between 1 and 20 IDs or paths, in image order"
+          },
+          "size": {
+            "description": "Longest edge returned: cull (864) or review (1728) as in get_photo_preview, or a number 64-2048; default 256. A larger Lightroom image is scaled down to it, at most 2000px",
+            "oneOf": [
+              {
+                "type": "number",
+                "minimum": 64,
+                "maximum": 2048
+              },
+              {
+                "type": "string",
+                "enum": [
+                  "cull",
+                  "review"
+                ]
+              }
+            ]
+          }
+        },
+        "required": [
+          "photo_ids"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "get_photo_preview_files",
+      "description": "Write JPEG thumbnails of up to 1000 photos to files instead of the reply, one <photo_id>.jpg per photo, to keep a large selection out of context. files lists photo_id, path, bytes, width, height, requested_size and scaled_by_server in input order; sizes and scaling as in get_photo_previews, with no total byte budget. A photo that cannot be rendered is failed, the others still get files. Photos not started within 20 s are remaining; resend exactly those. A file that cannot be written stops the call, leaving that photo and the rest remaining, with the cause in the error. A photo is written once: a repeated input, or a photo id after a path that resolved to it, is not read again; a path after its photo's id is read once more, because only that read resolves it. A folder path that names a file fails the call before anything is read. A missing folder you named is created at the first file write and can stay, empty, if that write fails; the per-call temporary folder is created at the first file write and removed if it ends without a file. No folder is created before the first file write. The call only creates files: a name already taken gets -2, -3 and so on, so no file is overwritten. A file a write error cut short is removed; when its removal cannot be confirmed, the call is unknown and its error names the file after \"written before this stopped:\". When you are done, delete the whole folder only when it is the per-call temporary one; in a folder you named, delete only the files the reply lists. The photo open in Develop gets no thumbnail, since Lightroom's thumbnail there can be stale or an enlarged low-resolution copy: it fails at once, naming render_photo; for that photo take one look before editing and one after, not one per step. Lightroom's preview cache can answer with an enlargement of a smaller cached preview, most often on a cropped photo, without saying so; judge fine sharpness with get_photo_detail. Catalog unchanged. Rules: folder must be an absolute path.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "photo_ids": {
+            "type": "array",
+            "items": {
+              "type": [
+                "integer",
+                "string"
+              ],
+              "minimum": 1,
+              "pattern": "^(?:[1-9][0-9]*$|/|[A-Za-z]:[\\\\/]|\\\\\\\\)"
+            },
+            "minItems": 1,
+            "maxItems": 1000,
+            "description": "Photo IDs or file paths, in file order"
+          },
+          "size": {
+            "description": "Longest edge written: cull (864) or review (1728) as in get_photo_preview, or a number 64-2048; default 256. A larger Lightroom image is scaled down to it, at most 2000px",
+            "oneOf": [
+              {
+                "type": "number",
+                "minimum": 64,
+                "maximum": 2048
+              },
+              {
+                "type": "string",
+                "enum": [
+                  "cull",
+                  "review"
+                ]
+              }
+            ]
+          },
+          "folder": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Absolute path of the folder to write into, created if missing (default: a new folder for this call under the system temporary directory)"
+          }
+        },
+        "required": [
+          "photo_ids"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "find_duplicate_groups",
+      "description": "Group near-duplicates/bursts from up to 100 IDs/paths using 64-bit dHash of current JPEG previews (minimum edge 64) and raw capture time. Every pair must meet inclusive time_window_seconds (default 5) and max_hamming_distance (default 10). Input-order groups omit singletons and repeated photos. Similarity does not rank frames. photos gives each photo's capture_time as get_photo_metadata does (ISO 8601 as the file gives it). No hash cache or catalog changes. At 20 s returns the groups so far and the unreached inputs as remaining; preview and missing-time failures are failed with reasons. The photo open in Develop gets no thumbnail, since Lightroom's thumbnail there can be stale or an enlarged low-resolution copy: it fails at once, naming render_photo; for that photo take one look before editing and one after, not one per step. Resend remaining together with the originals to grow groups.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "photo_ids": {
+            "type": "array",
+            "items": {
+              "type": [
+                "integer",
+                "string"
+              ],
+              "minimum": 1,
+              "pattern": "^(?:[1-9][0-9]*$|/|[A-Za-z]:[\\\\/]|\\\\\\\\)",
+              "description": "Photo ID or file path"
+            },
+            "minItems": 1,
+            "maxItems": 100,
+            "description": "Between 1 and 100 IDs or paths"
+          },
+          "time_window_seconds": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 86400,
+            "description": "Maximum capture gap in seconds (default 5)"
+          },
+          "max_hamming_distance": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 64,
+            "description": "Maximum differing dHash bits (default 10)"
+          }
+        },
+        "required": [
+          "photo_ids"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "assess_focus",
+      "description": "Rank bird photos by how blurred the eye is, to choose which frames of a burst to inspect at 1:1 first. Takes up to 500 IDs/paths and reads each original file once in the focus worker, an optional component: without it, or with a worker of another version than this server, the call is failed and names the command that installs it (`lightroom-agent install-focus`). The worker decodes the raw itself, so develop settings do not change the result; it finds the bird and its eye and measures blur_on_edges around the eye (0 sharp, 1 blurred). Photos are grouped into bursts by capture time, as the validation grouped them: sorted by it, a new burst starts where two neighbours' capture times, cut to whole seconds, are more than 3 s apart (so 0.0 and 3.4 s are one burst, 0.6 and 4.0 s two). data.bursts lists them in capture order, each with ranked (assessed photos, worst first: rank 1 has the highest blur_on_edges; ties keep capture order) and not_assessed (outside the ranking, reason no_bird, no_confident_eye or undecodable, with the decoder's detail). Validated on birds only: pooled AUC 0.80 for missed focus and motion against sharp frames over 181 labelled frames from five shoots, the shoot it was tuned on included; weaker at dusk, on smooth plumage, in splash and against the light. The order is a reading order, never a verdict: it rejects, rates and flags nothing, and the catalog is unchanged. A photo the worker cannot read, or one without a capture time, is failed with the reason. When the worker crashes, takes more than 15 s on a photo or is still on one when 290 s have passed, that photo is failed with the cause, the worker is stopped and the photos not started are remaining: resend them. When Lightroom does not return the photos' paths and capture times in time, the call is failed with every input remaining.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "photo_ids": {
+            "type": "array",
+            "items": {
+              "type": [
+                "integer",
+                "string"
+              ],
+              "minimum": 1,
+              "pattern": "^(?:[1-9][0-9]*$|/|[A-Za-z]:[\\\\/]|\\\\\\\\)"
+            },
+            "minItems": 1,
+            "maxItems": 500,
+            "description": "Between 1 and 500 IDs or paths"
+          }
+        },
+        "required": [
+          "photo_ids"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "get_photo_stats",
+      "description": "Measure current rendered JPEG previews for up to 20 photos; results by photo_id, failures as failed, photos not started within 20 s as remaining. histogram: 64 normalized Rec.709 luma bins (0-255, four levels/bin); mean_luminance same scale; shadow_fraction <=1, highlight_fraction >=254. sharpness: four-neighbor Laplacian variance after area resampling to 512px long edge (enlarges small previews); higher=sharper. These measure JPEG previews, not raw clipping/full-resolution focus. The photo open in Develop gets no thumbnail, since Lightroom's thumbnail there can be stale or an enlarged low-resolution copy: it fails at once, naming render_photo; for that photo take one look before editing and one after, not one per step. Catalog unchanged.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "photo_ids": {
+            "type": "array",
+            "items": {
+              "type": [
+                "integer",
+                "string"
+              ],
+              "minimum": 1,
+              "pattern": "^(?:[1-9][0-9]*$|/|[A-Za-z]:[\\\\/]|\\\\\\\\)",
+              "description": "Photo ID or file path"
+            },
+            "minItems": 1,
+            "maxItems": 20,
+            "description": "Between 1 and 20 photo IDs or file paths, in result order"
+          }
+        },
+        "required": [
+          "photo_ids"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "set_gps",
+      "description": "Replace GPS coordinates in decimal degrees. Altitude stays unless altitude or clear_altitude is given. Returns updated (photos written); unknown IDs are not_found. Rules: altitude cannot be combined with clear_altitude.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "photo_ids": {
+            "type": "array",
+            "items": {
+              "type": [
+                "integer",
+                "string"
+              ],
+              "minimum": 1,
+              "pattern": "^(?:[1-9][0-9]*$|/|[A-Za-z]:[\\\\/]|\\\\\\\\)"
+            },
+            "minItems": 1,
+            "maxItems": 1000,
+            "description": "Array of photo IDs or file paths"
+          },
+          "latitude": {
+            "type": "number",
+            "minimum": -90,
+            "maximum": 90,
+            "description": "Latitude in decimal degrees (north positive)"
+          },
+          "longitude": {
+            "type": "number",
+            "minimum": -180,
+            "maximum": 180,
+            "description": "Longitude in decimal degrees (east positive)"
+          },
+          "altitude": {
+            "type": "number",
+            "minimum": -20000,
+            "maximum": 100000,
+            "description": "Altitude in metres (optional)"
+          },
+          "clear_altitude": {
+            "type": "boolean",
+            "description": "Remove the photos' altitude (default false). Cannot be combined with altitude."
+          }
+        },
+        "required": [
+          "photo_ids",
+          "latitude",
+          "longitude"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "set_location",
+      "description": "Set IPTC location fields from get_photo_metadata. Omitted fields stay, empty strings clear. GPS stays (use set_gps). Returns updated (photos written) and fields; unknown IDs are not_found. Rules: give at least one of sublocation, city, state_province, country, iso_country_code.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "photo_ids": {
+            "type": "array",
+            "items": {
+              "type": [
+                "integer",
+                "string"
+              ],
+              "minimum": 1,
+              "pattern": "^(?:[1-9][0-9]*$|/|[A-Za-z]:[\\\\/]|\\\\\\\\)"
+            },
+            "minItems": 1,
+            "maxItems": 1000,
+            "description": "Array of photo IDs or file paths"
+          },
+          "sublocation": {
+            "type": "string",
+            "description": "Sublocation: a venue, landmark or neighbourhood (e.g. 'Sydney Opera House')"
+          },
+          "city": {
+            "type": "string",
+            "description": "City"
+          },
+          "state_province": {
+            "type": "string",
+            "description": "State or province"
+          },
+          "country": {
+            "type": "string",
+            "description": "Country name"
+          },
+          "iso_country_code": {
+            "type": "string",
+            "description": "ISO 3166 country code (e.g. 'US', 'AU')"
+          }
+        },
+        "required": [
+          "photo_ids"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "set_metadata",
+      "description": "Set IPTC text from get_photo_metadata. Omitted fields stay, empty strings clear. Copyright status is unwritable. Returns updated (photos written) and fields; unknown IDs are not_found. Rules: give at least one of title, caption, headline, creator, copyright, rights_usage_terms, copyright_info_url, creator_url, alt_text, extended_description.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "photo_ids": {
+            "type": "array",
+            "items": {
+              "type": [
+                "integer",
+                "string"
+              ],
+              "minimum": 1,
+              "pattern": "^(?:[1-9][0-9]*$|/|[A-Za-z]:[\\\\/]|\\\\\\\\)"
+            },
+            "minItems": 1,
+            "maxItems": 1000,
+            "description": "Array of photo IDs or file paths"
+          },
+          "title": {
+            "type": "string",
+            "description": "Title"
+          },
+          "caption": {
+            "type": "string",
+            "description": "Caption (IPTC description)"
+          },
+          "headline": {
+            "type": "string",
+            "description": "Headline"
+          },
+          "creator": {
+            "type": "string",
+            "description": "Creator (photographer)"
+          },
+          "copyright": {
+            "type": "string",
+            "description": "Copyright notice, e.g. '© 2026 Jane Doe'"
+          },
+          "rights_usage_terms": {
+            "type": "string",
+            "description": "Rights usage terms"
+          },
+          "copyright_info_url": {
+            "type": "string",
+            "description": "Copyright info URL, e.g. a licensing page"
+          },
+          "creator_url": {
+            "type": "string",
+            "description": "Creator's website (IPTC creator contact info)"
+          },
+          "alt_text": {
+            "type": "string",
+            "description": "Short accessibility description"
+          },
+          "extended_description": {
+            "type": "string",
+            "description": "Extended accessibility description"
+          }
+        },
+        "required": [
+          "photo_ids"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "set_ai_metadata",
+      "description": "Store an AI score and reason in private per-photo plug-in metadata in this catalog. Provide score, reason or both. Score is an integer from 0 to 100; reason is at most 1024 characters. Omitted fields stay unchanged; an empty string clears a field. Does not change IPTC, XMP, keywords, or export metadata. Returns updated (photos written); unknown IDs are not_found. Rules: give score or reason.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "photo_ids": {
+            "type": "array",
+            "items": {
+              "type": [
+                "integer",
+                "string"
+              ],
+              "minimum": 1,
+              "pattern": "^(?:[1-9][0-9]*$|/|[A-Za-z]:[\\\\/]|\\\\\\\\)"
+            },
+            "minItems": 1,
+            "maxItems": 1000,
+            "description": "Array of photo IDs or file paths"
+          },
+          "score": {
+            "oneOf": [
+              {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 100
+              },
+              {
+                "const": ""
+              }
+            ]
+          },
+          "reason": {
+            "type": "string",
+            "maxLength": 1024
+          }
+        },
+        "required": [
+          "photo_ids"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "get_ai_metadata",
+      "description": "Read private per-photo AI scores and reasons in one batch (up to 1000 IDs or paths). Returns photos with photo_id, numeric score and reason, one per distinct photo; unset fields are omitted. Unknown IDs are not_found.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "photo_ids": {
+            "type": "array",
+            "items": {
+              "type": [
+                "integer",
+                "string"
+              ],
+              "minimum": 1,
+              "pattern": "^(?:[1-9][0-9]*$|/|[A-Za-z]:[\\\\/]|\\\\\\\\)"
+            },
+            "minItems": 1,
+            "maxItems": 1000,
+            "description": "Array of photo IDs or file paths"
+          }
+        },
+        "required": [
+          "photo_ids"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "get_catalog_info",
+      "description": "Which catalog Lightroom has open, and which Lightroom runs it: the catalog's absolute path, its name (the file name without its extension), and lightroom, the version with the build when Lightroom reports one. Check it before writing. Commits no slider change pending in Develop.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "list_folders",
+      "description": "List catalog folders in tree order as a paginated flat list of full paths, names and photo_count (direct photos only, excluding subfolders). Default limit 100.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "limit": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Max folders to return (default 100)"
+          },
+          "offset": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Number of folders to skip (default 0)"
+          }
+        },
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "get_folder_photos",
+      "description": "List photos in a catalog folder by its full path from list_folders (paginated). Subfolders are excluded by default.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "folder_path": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Full folder path from list_folders"
+          },
+          "include_subfolders": {
+            "type": "boolean",
+            "description": "Include photos in subfolders (default false)"
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Max photos to return (default 100)"
+          },
+          "offset": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Number of photos to skip (default 0)"
+          }
+        },
+        "required": [
+          "folder_path"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "list_collections",
+      "description": "List all collections in the catalog (paginated): name (the path through collection sets that the collection tools take), is_smart and photo_count.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "limit": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Max collections to return (default 100)"
+          },
+          "offset": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Number of collections to skip (default 0)"
+          }
+        },
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "create_collection",
+      "description": "Create a collection; returns its path.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "\\S",
+            "description": "Collection name"
+          },
+          "parent": {
+            "type": "string",
+            "description": "Parent collection set path (optional), levels separated by ' / ' as in list_collections (e.g. 'Trips / 2026'). Missing sets are created; existing ones are reused, matching names ignoring case as Lightroom does. Omit it for a top-level collection; an empty level or a level with leading or trailing spaces or slashes is rejected."
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "create_smart_collection",
+      "description": "Save intersecting search_photos filters as an auto-updating smart collection; at least one filter. Creates missing parent sets; rejects existing sibling names. Returns its path. Rules: give at least one search filter; start_date and end_date must be real calendar dates; start_date must be on or before end_date.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "\\S",
+            "description": "Smart collection name"
+          },
+          "parent": {
+            "type": "string",
+            "description": "Parent collection set path, with levels separated by ' / ' (e.g. 'Trips / 2026')"
+          },
+          "filename": {
+            "type": "string",
+            "description": "Search by filename (partial match)"
+          },
+          "keywords": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1,
+            "description": "Search by keywords"
+          },
+          "rating": {
+            "type": "integer",
+            "description": "Filter by star rating (0-5)",
+            "minimum": 0,
+            "maximum": 5
+          },
+          "start_date": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "description": "Start date (YYYY-MM-DD)"
+          },
+          "end_date": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "description": "End date (YYYY-MM-DD)"
+          },
+          "camera": {
+            "type": "string",
+            "pattern": "\\S",
+            "description": "Exact camera name indexed by Lightroom"
+          },
+          "lens": {
+            "type": "string",
+            "pattern": "\\S",
+            "description": "Exact lens name indexed by Lightroom"
+          },
+          "iso": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "maximum": 1.7976931348623157e+308,
+            "description": "Exact ISO speed rating"
+          },
+          "focal_length": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "maximum": 1.7976931348623157e+308,
+            "description": "Exact focal length in millimeters (not the 35mm equivalent)"
+          },
+          "flag": {
+            "type": "string",
+            "enum": [
+              "pick",
+              "reject",
+              "none"
+            ],
+            "description": "Filter by pick flag"
+          },
+          "color_label": {
+            "type": "string",
+            "enum": [
+              "red",
+              "yellow",
+              "green",
+              "blue",
+              "purple",
+              "none"
+            ],
+            "description": "Filter by Library color label"
+          },
+          "edited": {
+            "type": "boolean",
+            "description": "Whether the photo has develop adjustments"
+          },
+          "file_type": {
+            "type": "string",
+            "enum": [
+              "DNG",
+              "RAW",
+              "JPG",
+              "TIFF",
+              "PNG",
+              "PSD",
+              "VIDEO",
+              "PSB",
+              "AVIF",
+              "JXL"
+            ],
+            "description": "Lightroom file format; camera raw formats use RAW"
+          },
+          "folder": {
+            "type": "string",
+            "pattern": "\\S",
+            "description": "Folder text, including parent folders shown in Lightroom's Folders panel (contains all words)"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "add_to_collection",
+      "description": "Add photos to a regular collection; a smart collection is refused. Returns added (the photos that were not members and are now) and already_in_collection (ids of photos that were members already, left as they were); unknown IDs are not_found.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "collection_name": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Collection path from list_collections, or a bare name. A listed path always picks that collection; a bare name of a nested collection must be unique."
+          },
+          "photo_ids": {
+            "type": "array",
+            "items": {
+              "type": [
+                "integer",
+                "string"
+              ],
+              "minimum": 1,
+              "pattern": "^(?:[1-9][0-9]*$|/|[A-Za-z]:[\\\\/]|\\\\\\\\)"
+            },
+            "minItems": 1,
+            "maxItems": 1000,
+            "description": "Array of photo IDs or file paths"
+          }
+        },
+        "required": [
+          "collection_name",
+          "photo_ids"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "get_collection_photos",
+      "description": "List the photos in a collection, regular or smart (paginated). Use a path from list_collections when names repeat; an ambiguous bare name is rejected.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "include_path": {
+            "type": "boolean",
+            "description": "Include each photo file path (default false). Rows always include photo_id, filename, rating (0 = unrated), flag, color_label and date_time_original, and stack (position, is_collapsed, top_photo_id) for a stacked photo."
+          },
+          "collection_name": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Collection path from list_collections, or a bare name. A listed path always picks that collection; a bare name of a nested collection must be unique."
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Max photos to return (default 100)"
+          },
+          "offset": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Number of photos to skip (default 0)"
+          }
+        },
+        "required": [
+          "collection_name"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "remove_from_collection",
+      "description": "Remove photos from a regular collection; catalog and other memberships stay. Returns removed (unique members) and not_in_collection (photo_ids that were not members); unknown IDs are not_found.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "collection_name": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Collection path from list_collections, or a bare name. A listed path always picks that collection; a bare name of a nested collection must be unique."
+          },
+          "photo_ids": {
+            "type": "array",
+            "items": {
+              "type": [
+                "integer",
+                "string"
+              ],
+              "minimum": 1,
+              "pattern": "^(?:[1-9][0-9]*$|/|[A-Za-z]:[\\\\/]|\\\\\\\\)"
+            },
+            "minItems": 1,
+            "maxItems": 1000,
+            "description": "Array of photo IDs or file paths"
+          }
+        },
+        "required": [
+          "collection_name",
+          "photo_ids"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "delete_collection",
+      "description": "Delete a collection; photos stay in the catalog. Returns photo_count, the photos it held.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "collection_name": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Collection path from list_collections, or a bare name. A listed path always picks that collection; a bare name of a nested collection must be unique."
+          }
+        },
+        "required": [
+          "collection_name"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "delete_collection_set",
+      "description": "Delete a collection set by its path; photos stay in the catalog. A set holding collections or sets is refused, deleting nothing, unless with_contents is true, which deletes everything inside it. If the set or any set or collection inside it is added, removed, replaced or renamed between listing and deleting, nothing is deleted and the call is refused. Returns deleted_sets (paths, the set first) and deleted_collections (name, is_smart, and photo_count, read before the delete, as list_collections lists them).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "pattern": "\\S",
+            "description": "Collection set path, levels separated by ' / ' as in list_collections names (e.g. 'Trips / 2026'), matching names ignoring case as Lightroom does. An empty set holds no collection, so list_collections does not show it."
+          },
+          "with_contents": {
+            "type": "boolean",
+            "description": "Default false. When true, the collections and sets inside the set are deleted with it."
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "set_keywords",
+      "description": "Add/remove keyword names or parent-first '|' paths from list_keywords, ignoring case. Missing names create top-level keywords; paths create missing levels unless create_missing=false. Returns updated (photos written); unknown IDs are not_found; a call matching no photo creates no keyword. Rules: give add_keywords or remove_keywords.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "photo_ids": {
+            "type": "array",
+            "items": {
+              "type": [
+                "integer",
+                "string"
+              ],
+              "minimum": 1,
+              "pattern": "^(?:[1-9][0-9]*$|/|[A-Za-z]:[\\\\/]|\\\\\\\\)"
+            },
+            "minItems": 1,
+            "maxItems": 1000,
+            "description": "Array of photo IDs or file paths"
+          },
+          "add_keywords": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1,
+            "maxItems": 1000,
+            "description": "Keywords to add: plain names or 'Parent|Child' hierarchy paths"
+          },
+          "remove_keywords": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1,
+            "maxItems": 1000,
+            "description": "Keywords to remove: a plain name removes every keyword with that name, a 'Parent|Child' path removes only that one"
+          },
+          "create_missing": {
+            "type": "boolean",
+            "description": "Default true. When false, nothing is created: every keyword to add must already exist, a plain name must match exactly one keyword anywhere in the hierarchy, and the call fails without changing anything if any keyword is unknown or ambiguous."
+          }
+        },
+        "required": [
+          "photo_ids"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "remove_keyword_subtree",
+      "description": "Detach a parent keyword and every descendant from photo_ids, or all tagged photos with catalog_wide=true. Matches paths ignoring case; unknown parent fails unchanged. Preserves unrelated and same-named keywords elsewhere. Keyword nodes stay in the catalog and list_keywords. Use a dedicated parent such as 'AI Keywords' with set_keywords to undo a tagging batch. Returns updated (photos changed) and removed (keyword assignments removed); unknown IDs are not_found. Rules: give photo_ids or catalog_wide true, not both.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "parent": {
+            "type": "string",
+            "pattern": "\\S",
+            "description": "Parent-first keyword path, for example 'AI Keywords' or 'Tags|AI Keywords'"
+          },
+          "photo_ids": {
+            "type": "array",
+            "items": {
+              "type": [
+                "integer",
+                "string"
+              ],
+              "minimum": 1,
+              "pattern": "^(?:[1-9][0-9]*$|/|[A-Za-z]:[\\\\/]|\\\\\\\\)"
+            },
+            "minItems": 1,
+            "maxItems": 1000,
+            "description": "Photos to detach the subtree from; omit when catalog_wide is true"
+          },
+          "catalog_wide": {
+            "type": "boolean",
+            "description": "Explicitly detach the subtree from every photo in the catalog; cannot accompany photo_ids"
+          }
+        },
+        "required": [
+          "parent"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "list_keywords",
+      "description": "List paginated parent-first keyword paths ('Places|Europe|Paris'), synonyms and include_on_export (paginated). Pass paths to set_keywords; narrow large trees with parent/query or request paths_only.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "parent": {
+            "type": "string",
+            "pattern": "\\S",
+            "description": "Only list keywords below this keyword path (optional)"
+          },
+          "query": {
+            "type": "string",
+            "pattern": "\\S",
+            "description": "Only list keywords whose name or a synonym contains this text, ignoring case (optional)"
+          },
+          "paths_only": {
+            "type": "boolean",
+            "description": "Return each keyword as just its path string instead of an object (default false)"
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Max keywords to return (default 100)"
+          },
+          "offset": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Number of keywords to skip (default 0)"
+          }
+        },
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "rename_keyword",
+      "description": "Rename in place; tagged photos update, parent/children/synonyms stay. Case-insensitive sibling conflicts fail; case-only renames work. Returns old_path, new_path and photo_count.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "keyword": {
+            "type": "string",
+            "pattern": "\\S",
+            "description": "Keyword from list_keywords: a unique plain name or a 'Parent|Child' path"
+          },
+          "new_name": {
+            "type": "string",
+            "pattern": "^[^|]*[^|\\s][^|]*$",
+            "description": "New name for that keyword (a single name, not a path: no '|')"
+          }
+        },
+        "required": [
+          "keyword",
+          "new_name"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "set_keyword_synonyms",
+      "description": "Add and remove one keyword's synonyms, matched ignoring case; name, parent, children and photos stay. Entries are trimmed; an add it already has or repeats, or a remove it lacks, is skipped and named in a warning; a synonym in both lists fails unchanged. Returns path and synonyms as read back. Rules: give add or remove.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "keyword": {
+            "type": "string",
+            "pattern": "\\S",
+            "description": "Keyword from list_keywords: a unique plain name or a 'Parent|Child' path"
+          },
+          "add": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "\\S"
+            },
+            "minItems": 1,
+            "description": "Synonyms to add"
+          },
+          "remove": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "\\S"
+            },
+            "minItems": 1,
+            "description": "Synonyms to remove"
+          }
+        },
+        "required": [
+          "keyword"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "undo_last_step",
+      "description": "Undo one shared Lightroom history step (confirm:true), including a user/other plug-in action after your edit. Ownership is unknown: call only if undoing the current last step is acceptable. Lightroom can merge recent plug-in writes, even across photos, into one step. Returns undone, can_undo and message.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "confirm": {
+            "type": "boolean",
+            "const": true,
+            "description": "Accept undoing the latest step in Lightroom's shared history"
+          }
+        },
+        "required": [
+          "confirm"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "set_rating_and_flag",
+      "description": "Set rating, flag, or both in one write. Returns updated (photos written); unknown IDs are not_found; get_photo_metadata and photo rows report rating (0 = unrated) and flag in the same values. Rules: give rating or flag.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "photo_ids": {
+            "type": "array",
+            "items": {
+              "type": [
+                "integer",
+                "string"
+              ],
+              "minimum": 1,
+              "pattern": "^(?:[1-9][0-9]*$|/|[A-Za-z]:[\\\\/]|\\\\\\\\)"
+            },
+            "minItems": 1,
+            "maxItems": 1000,
+            "description": "Array of photo IDs or file paths"
+          },
+          "rating": {
+            "type": "integer",
+            "description": "Star rating (0-5); supply rating, flag, or both",
+            "minimum": 0,
+            "maximum": 5
+          },
+          "flag": {
+            "type": "string",
+            "enum": [
+              "pick",
+              "reject",
+              "none"
+            ],
+            "description": "pick, reject, or none (unflagged)"
+          }
+        },
+        "required": [
+          "photo_ids"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "set_color_label",
+      "description": "Set a color label or none to clear; get_photo_metadata and photo rows report color_label in the same values; an unlabelled photo reads none. Returns updated (photos written); unknown IDs are not_found.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "photo_ids": {
+            "type": "array",
+            "items": {
+              "type": [
+                "integer",
+                "string"
+              ],
+              "minimum": 1,
+              "pattern": "^(?:[1-9][0-9]*$|/|[A-Za-z]:[\\\\/]|\\\\\\\\)"
+            },
+            "minItems": 1,
+            "maxItems": 1000,
+            "description": "Array of photo IDs or file paths"
+          },
+          "label": {
+            "type": "string",
+            "enum": [
+              "red",
+              "yellow",
+              "green",
+              "blue",
+              "purple",
+              "none"
+            ],
+            "description": "Color name, or none to clear the label"
+          }
+        },
+        "required": [
+          "photo_ids",
+          "label"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "remove_photos_from_catalog",
+      "description": "Remove up to 100 IDs/paths from catalog, losing catalog edits/metadata; files remain on disk (confirm:true). Include every virtual copy with its master; a photo in a collapsed stack is refused until the stack is expanded in Lightroom; a path shared with copies is refused; use numeric IDs. Deduplicates; returns removed; unknown IDs are not_found. Opens Library grid on the photos' folders (else All Photographs), restores module/sources/surviving selection; Library stays in grid view.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "photo_ids": {
+            "type": "array",
+            "items": {
+              "type": [
+                "integer",
+                "string"
+              ],
+              "minimum": 1,
+              "pattern": "^(?:[1-9][0-9]*$|/|[A-Za-z]:[\\\\/]|\\\\\\\\)"
+            },
+            "minItems": 1,
+            "maxItems": 100,
+            "description": "Photo IDs or file paths to remove from the catalog"
+          },
+          "confirm": {
+            "type": "boolean",
+            "enum": [
+              true
+            ],
+            "description": "Explicit consent to lose these photos' catalog edits and metadata"
+          }
+        },
+        "required": [
+          "photo_ids",
+          "confirm"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "import_photos",
+      "description": "Import a photo or a folder recursively. A JPEG with a non-DNG raw file of exactly the same name (only the extension's case may differ) stays the raw's sidecar: folders leave it out and report skipped_sidecar_jpegs; importing that JPEG alone fails and names the raw. Other JPEGs import as their own photos. Files already in the catalog are left unchanged and counted in already_in_catalog. A file whose folder, or whose name within its folder, differs only in case from one in the catalog fails, because Lightroom matches both case-insensitively; on a case-insensitive volume such a name is the same file and counts in already_in_catalog. Lightroom and Photos library packages are skipped. Returns imported, already_in_catalog, added_to_collection, skipped_by_extension, skipped_sidecar_jpegs and skipped_package_files; a file that fails is failed {path, reason} when nothing was written for it (a busy catalog included) and unknown when something was, naming it (a copy or folder copy_to made, or the photo addPhoto may have added); a single-file source raises instead, with the same class; files not reached before the time budget are remaining; photos not added to the collection make the result partial. A failed file leaves the catalog and disk unchanged.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "source_path": {
+            "type": "string",
+            "description": "Absolute path of the photo or folder to import; ~/ is expanded; only the platform's separator between names (/ on macOS, \\ on Windows); no ., .. or empty names. Folder imports accept camera raw (CR3, RAF, ORF, RW2, NEF, ARW, DNG and other Camera Raw formats), JPEG, HEIC/HEIF, AVIF, JPEG XL, TIFF, PNG and PSD/PSB; other files are skipped by extension."
+          },
+          "collection_name": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Collection path from list_collections, or a bare name. A listed path always picks that collection; a bare name of a nested collection must be unique. Imported and already cataloged photos are added to it; an unknown or smart collection fails before importing (optional)."
+          },
+          "copy_to": {
+            "type": "string",
+            "description": "Absolute path of a folder to copy files and sidecars into, keeping subfolders, and import the copies; ~/ is expanded; only the platform's separator between names (/ on macOS, \\ on Windows); no ., .. or empty names (optional)"
+          },
+          "separate_jpegs": {
+            "type": "boolean",
+            "description": "Also add a JPEG that would stay a raw file's sidecar as its own photo (default false)"
+          }
+        },
+        "required": [
+          "source_path"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "export_photos",
+      "description": "Export photos, optionally with a saved export preset; format/quality/width/height override only those preset settings, and settings is layered last. Skips the preset's collision prompt and after-export action. In a call for several photos, when an earlier one has a photo's file name (letter case ignored), that photo's name gets _ and its copy name, or _ and its photo id if it has no copy name or that name is taken too; in such a call, a photo whose id name is also taken, or whose file name Lightroom does not give, is failed and not exported. Names are kept apart only within one call: resending remaining or failed photos into the same folder can replace a file of the first call (overwrite) or leave a photo out (skip), so resend into a new folder. To keep names apart, a call for several photos reads each photo's file name from Lightroom before exporting it; for a preset that exports to the desktop into a subfolder that did not exist, that read created the empty subfolder (seen once on Lightroom Classic 16.0.1, macOS; a missing subfolder beside the source photos was not created). When every photo of such a call then fails, the answer says nothing was written although that empty folder stays. While apply_guided_upright (from before it opens the photo until it ends), get_photo_detail or another export runs, the call is refused, not queued: failed with nothing exported; call again once it finishes. A photo whose AI settings Lightroom reports as out of date is failed with nothing exported: run update_ai_settings on it, then call again. If that check raises an error, the export goes ahead with a warning. Lightroom's AI Updates Recommended dialog can still appear, for example when the settings go out of date after the check, and blocks the call until it is answered; it offers to update the photos (\"Updating may visibly change the photos.\") or to export with the existing settings. Cancel is unknown and names one Export history step and the exported mark, though neither was added in the two cases seen (Lightroom Classic 16.0.1 on macOS); a timeout while the dialog is open is unknown. The check comes before on_existing skip, so it also fails a photo whose file already exists. Returns written files {photo_id, path}, skipped photo_ids (on_existing skip), destination and preset; a photo whose export failed before its session started is failed, and one whose session failed after it started is unknown, naming the export and what it leaves on the photo (one Export history step and the exported mark); both keep the files already written; photos not reached before the time budget are remaining. Argument and overwrite refusals change nothing. Rules: give destination or export_preset; export_preset_folder needs export_preset.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "photo_ids": {
+            "type": "array",
+            "items": {
+              "type": [
+                "integer",
+                "string"
+              ],
+              "minimum": 1,
+              "pattern": "^(?:[1-9][0-9]*$|/|[A-Za-z]:[\\\\/]|\\\\\\\\)"
+            },
+            "minItems": 1,
+            "maxItems": 1000,
+            "description": "Array of photo IDs or file paths to export"
+          },
+          "destination": {
+            "type": "string",
+            "pattern": "^[^\\u0000-\\u001f]*[^\\s\\u0000-\\u001f][^\\u0000-\\u001f]*$",
+            "description": "Absolute path of the export folder, created if missing; ~/ is expanded; only the platform's separator between names (/ on macOS, \\ on Windows); no ., .. or empty names, no control characters. Optional if export_preset has a fixed destination"
+          },
+          "export_preset": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Export preset title, file name, id or file path (list_export_presets)"
+          },
+          "export_preset_folder": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Folder of an ambiguous export_preset"
+          },
+          "format": {
+            "type": "string",
+            "description": "Export format (jpeg, png, tiff, original)",
+            "enum": [
+              "jpeg",
+              "png",
+              "tiff",
+              "original"
+            ]
+          },
+          "quality": {
+            "type": "number",
+            "description": "JPEG quality (0-100), default 90; with a preset it overrides the preset's quality and turns off its file size limit",
+            "minimum": 0,
+            "maximum": 100
+          },
+          "width": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Max width in pixels (optional)"
+          },
+          "height": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Max height in pixels (optional)"
+          },
+          "settings": {
+            "type": "object",
+            "properties": {
+              "outputSharpeningOn": {
+                "type": "boolean"
+              },
+              "outputSharpeningMedia": {
+                "type": "string",
+                "enum": [
+                  "screen",
+                  "matte",
+                  "glossy"
+                ]
+              },
+              "outputSharpeningLevel": {
+                "type": "number",
+                "enum": [
+                  1,
+                  2,
+                  3
+                ],
+                "description": "1 low, 2 standard, 3 high"
+              },
+              "export_colorSpace": {
+                "type": "string",
+                "enum": [
+                  "sRGB",
+                  "AdobeRGB",
+                  "ProPhotoRGB",
+                  "DisplayP3"
+                ]
+              },
+              "embeddedMetadataOption": {
+                "type": "string",
+                "enum": [
+                  "copyrightOnly",
+                  "copyrightAndContactOnly",
+                  "allExceptCameraRawInfo",
+                  "allExceptCameraInfo",
+                  "all"
+                ]
+              },
+              "removeLocationMetadata": {
+                "type": "boolean"
+              },
+              "removeFaceMetadata": {
+                "type": "boolean"
+              },
+              "renamingTokensOn": {
+                "type": "boolean",
+                "description": "Name the files by tokens"
+              },
+              "tokens": {
+                "type": "string",
+                "description": "Lightroom's file-naming template, passed through, e.g. web_{{image_name}}; {{copy_name}} is a virtual copy's name, empty for a master or a copy whose name was cleared (Lightroom Classic 16.0.1 on macOS); needs renamingTokensOn true here or in the preset"
+              },
+              "tokenCustomString": {
+                "type": "string",
+                "description": "The template's custom text"
+              },
+              "extensionCase": {
+                "type": "string",
+                "enum": [
+                  "lowercase",
+                  "uppercase"
+                ]
+              }
+            },
+            "additionalProperties": false,
+            "description": "Export-dialog settings under the names export presets store (list_export_presets returns a preset's), layered over the preset or the tool's defaults (sRGB for JPEG)"
+          },
+          "on_existing": {
+            "type": "string",
+            "description": "What to do when the destination already holds a file with the name the photo gets in this call (default rename). Lightroom never prompts. overwrite is refused into any catalog folder.",
+            "enum": [
+              "rename",
+              "overwrite",
+              "skip"
+            ]
+          }
+        },
+        "required": [
+          "photo_ids"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "list_export_presets",
+      "description": "List saved export presets (not Lightroom's built-ins) with folder, file, id, format, quality, size, file_naming and destination. Only usable: true (Hard Drive) presets work with export_photos; others give unusable_reason. For a usable preset, settings holds its values of the settings export_photos takes, and settings_left_out names, as {setting, reason}, each of those settings whose stored value export_photos would refuse. Its other stored settings are in neither. Except where export_photos overrides them, an export with the preset uses them and the left-out values.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "folder": {
+            "type": "string",
+            "pattern": "\\S",
+            "description": "Only this folder"
+          }
+        },
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "export_photo_metadata",
+      "description": "Export up to 1000 photos to disk JSON: a version 3 file of version, count and photos, each entry the row get_photo_metadata returns without lens_profile; no develop settings. Omitted photo_ids uses selection, or filmstrip if none. Prefer over per-photo get_photo_metadata. Returns exported count and destination; unknown IDs are not_found.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "photo_ids": {
+            "type": "array",
+            "items": {
+              "type": [
+                "integer",
+                "string"
+              ],
+              "minimum": 1,
+              "pattern": "^(?:[1-9][0-9]*$|/|[A-Za-z]:[\\\\/]|\\\\\\\\)"
+            },
+            "minItems": 1,
+            "maxItems": 1000,
+            "description": "Array of photo IDs or file paths (default: current selection)"
+          },
+          "destination": {
+            "type": "string",
+            "pattern": "^[^\\u0000-\\u001f]*\\.[jJ][sS][oO][nN]$",
+            "description": "Absolute path of the .json file to write; ~/ is expanded; only the platform's separator between names (/ on macOS, \\ on Windows); no ., .. or empty names"
+          },
+          "overwrite": {
+            "type": "boolean",
+            "description": "Replace the file if it already exists (default false: fail instead)"
+          }
+        },
+        "required": [
+          "destination"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "openWorldHint": false
+      }
+    }
+  ],
+  "serverInfo": {
+    "name": "lightroom-agent",
+    "version": "0.4.0"
+  },
+  "protocolVersion": null,
+  "instructions": "Every tool answers with JSON {outcome, data, error, failed, unknown, not_found, remaining, warnings}. outcome done means everything asked for happened and was confirmed, and only then is isError unset. partial: data holds what happened, the lists say what did not. failed: nothing changed: the call wrote nothing, or every write it made was read back as undone (Lightroom's undo history can still hold such a write and its restore as steps). unknown: something may have changed, and the error names what Lightroom reported written (a reply lost in transit carries only its error); read the current state before retrying. The class comes from what the call wrote, not from the kind of error. failed items are safe to retry once their reason is fixed, unknown items need a read first, not_found lists inputs the catalog does not have, and remaining lists inputs not finished: resend exactly those; a preview batch may list the item it was fetching, and previews are read-only and safe to resend. warnings never change the outcome.\n\nPhoto ids the catalog resolved are strings in every reply, while not_found and remaining echo the inputs as given; an input names a photo by its id (a number or digit string) or by an absolute file path. get_develop_settings is the one develop read, by the SDK names set_develop_settings writes. Each develop key's kind and range are in the set_develop_settings schema, and the rules between keys (crop edges, Defringe hue pairs, Glow style, GrayMixer needing black and white) are checked against the stored values before writing; a refused write changes nothing. Lightroom normalises a write within about a second, so develop writes read the values back then: a value stored differently is listed in adjusted and the outcome is partial. describe_develop_keys reports Lightroom's own ranges for a photo. Read the current crop with get_crop and set a frame as the photo is displayed, or inside the current crop, with set_crop; switch colour or black and white with set_treatment. Judge sharpness on get_photo_detail's 1:1 crops of a full render; previews show the whole frame scaled down. search_photos does not see the hidden photos of a collapsed stack, and a warning names the stack tops on the page.\n\nCalls that drive Develop, write develop settings or read a photo's develop settings, masks or snapshots run one at a time in arrival order, across every client of this server (get_photo_detail's first step reads the cropped frame this way, then renders alongside them); a call waits for the ones before it within its own time budget and fails without effect if its turn does not come: call again once the Develop call before it has answered. Catalog reads, other catalog writes, previews and exports run alongside them. A call that timed out is asked to stop and keeps the turn until Lightroom has finished it or 60 s have passed since the timeout; a call still running after that can overlap the next one, and its outcome stays unknown. This includes rotate_photos, set_treatment, create_virtual_copies and remove_photos_from_catalog, which select photos, as well as Denoise, Remove spots, Develop adjustments, develop settings, presets, snapshots, undo and mask calls, including People and Landscape computation. Every catalog write waits up to 10 s while Lightroom or another plug-in is writing; if the catalog stays busy, a call that had written nothing is failed, and one that had is unknown and names what it wrote.\n\nTools that open a photo in Develop restore the user's module, view source and selection afterwards, and a warning names anything they could not restore; invert_mask's copy restores the masking tool and the selected mask. invert_mask opens the named photo in Develop and reads Develop's mask list: it waits up to 5 seconds until Lightroom lists the masks its saved settings hold; while it lists fewer masks than the saved settings hold (Develop has not loaded them yet, or an alert from the user's own work in Lightroom, such as \"No sky detected\", is open), the call is failed with nothing changed: click OK in Lightroom if an alert is open, then call again. Unknown mask ids fail without changing the photo. A new geometry mask created without adjustments, and every new People and Landscape mask, adjusts nothing until set_mask_adjustments is called; on a raw the write itself can re-render fine texture, so compare regional means, not pixels.\n\nGuarded mask writes (create_gradient_mask, update_gradient_mask, create_brush_mask, add_brush_strokes, create_range_mask, create_mask, create_mask_batch, combine_mask, and a full copy_develop_settings when the source has masks to copy or the target has masks to remove) run on the live kit's throwaway catalog, and elsewhere only after a certification run on this machine passed for the running Lightroom version and build and the photo's process version; get_mask_write_admission reports this without writing. create_spot follows the same rule, but a certification admits it only when its spot steps passed for the photo's process version. They use Lightroom's undocumented develop-setting format: check what they construct or change against the format certification tested, leave every other mask as Lightroom stored it, read back the full mask list (a mask they left alone must come back exactly), and roll back to the previous masks on mismatch. Uncertified versions or a constructed mask outside the tested format fail unchanged. AI masks a call writes (create_mask, create_mask_batch, combine_mask's component, a full copy_develop_settings) or a preset adds are judged on the photo after one Update AI Settings: the call's own masks are the ones it wrote (for a preset, the entries that were not on the photo before); a photo where anything is still computing 30 s later is unknown and nothing more is written to it; an own mask Lightroom could not compute restores the previous masks and fails, or is unknown when the restore cannot be confirmed or the recompute changed other develop settings (a preset keeps its masks and is unknown); an existing AI mask whose result the photo-wide recompute changed, or one already failed before the call, is named in a warning. A full copy_develop_settings decides admission, a target mask Lightroom has not named yet and the format of the copied masks before its first write to a target: a refusal decided before writing leaves the target unchanged; an unknown item names what was written: read the target.\n\nPositions for gradient, brush and range masks and for Guided Upright guides are normalized 0 to 1 in the frame of the rendered preview, as get_photo_preview shows it: after the develop crop, straighten and displayed orientation, origin top-left, y increasing down. The tools convert them to the frame Lightroom stores; mask tools answer in the preview frame, and apply_guided_upright returns stored_guides in the frame Lightroom stores. Lightroom stores masks before the crop, so a mask stays on the same part of the photo when the crop changes later. Out-of-range positions fail before writing. Gradient widths and heights are fractions of the preview width and height, measured before rotation; rotation is clockwise. Brush radius is a fraction of the preview's longer edge. Lightroom also draws masks through Upright, Transform and manual distortion, which have no inverse: with one of them active the mask write is made with a warning that a position can land up to about 0.05 of the frame away near the edges; check the render.\n\nMask slider writes and mask creation use the local_* SDK names; each slider's range is in the schema, and describe_develop_keys with mask_id reports where Lightroom's live range differs. Unknown sliders or out-of-range values fail before writing. set_mask_adjustments, set_mask_curves, edit_mask_point_colors and get_mask work on the photo's saved settings by mask_id, without opening Develop or selecting the mask. A write changes only the named sliders, channels or swatches (sliders are stored to six decimal places and colour-grade sliders as whole numbers, a curve takes at most 16 points and a linear curve is stored as no curve, Point Color values keep six decimals; the reply gives the stored values), turns the mask on as Lightroom's own sliders do (a mask list_masks shows as hidden is shown again, and a warning says so), adds one history step and is read back exactly (a request that changes no stored value writes nothing); if Lightroom changed anything else, or stored another value, the photo is put back (one more history step) and the call fails naming what Lightroom stored; if the restore cannot be confirmed either, the call is unknown. Slider changes the person has pending in Develop are committed before a mask tool reads or writes anything, so a read shows them and a write builds on them. These edits preserve other masks and global settings.",
+  "durationMs": 2967,
+  "stderr": "Lightroom Agent server v0.4.0 running on stdio\nToolsets: core; read-only mode: off; allowed-catalogs check: off\nConnecting to plugin: request :58763, response :58764\nToken file: /tmp/.config/lightroom-agent/token\n[install-plugin] installed /tmp/.local/share/Adobe/Lightroom/Modules/LightroomAgent.lrplugin; restart Lightroom to load it\n[bridge] owning the plugin connection\nShutting down: stdin ended (client exited)\n"
+}
