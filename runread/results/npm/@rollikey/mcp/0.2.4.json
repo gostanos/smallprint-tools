@@ -1,0 +1,1001 @@
+{
+  "format": "smallprint-runread/1",
+  "registry": "npm",
+  "name": "@rollikey/mcp",
+  "version": "0.2.4",
+  "integrity": {
+    "dist": "sha512-ZUOGUGNDDltl9U2XpdtcHtc6xAlFp1I7syP4mlzwUOeCJeARMHjq9Yuq3jfkE/r4irhIHAZE4dXDnv7Prpr8+g==",
+    "installed": "sha512-ZUOGUGNDDltl9U2XpdtcHtc6xAlFp1I7syP4mlzwUOeCJeARMHjq9Yuq3jfkE/r4irhIHAZE4dXDnv7Prpr8+g=="
+  },
+  "bin": "node_modules/@rollikey/mcp/dist/mcp/stdio.js",
+  "main": "dist/index.js",
+  "resolved": {
+    "zod": "4.6.7",
+    "sdk": null,
+    "ajv": null,
+    "typebox": null
+  },
+  "installScriptsRan": false,
+  "envNames": [],
+  "args": [],
+  "run": {
+    "host": "es-backend",
+    "container": "podman",
+    "image": "docker.io/library/node:22-bookworm-slim",
+    "node": "v22.23.5",
+    "sdk": "1.32.1",
+    "at": "2026-12-08T12:30:07.162Z"
+  },
+  "status": "tools",
+  "tools": [
+    {
+      "name": "rollikey_get_run",
+      "description": "Read the audit ledger of one run without changing anything: every recorded call with its request, before / after state and status, plus the run's airlock emails and Slack posts. Use it to verify a run before rollikey_stripe_capture_holds, to see why a call was blocked, or to check what rollikey_revert undid; use rollikey_revert instead to undo the run.\n\nstepStatus filters snapshots only, and airlockStatus filters emails and slack only; each leaves the other lists whole, and omitting both returns the entire run: {\"runId\": \"task-42\", \"stepStatus\": \"blocked\"} returns only the blocked snapshots, plus every airlock row. A server-pinned run overrides runId.\n\nThe response is unpaginated and bounded to this run: snapshots ordered by seq, emails and slack by created_at. A directly delivered Slack post appears only in snapshots; a held one also appears in slack. No top-level fenced flag is returned: a fenced run shows reverted / revert_failed snapshots and cancelled airlock rows. An unknown runId returns empty arrays and writes nothing.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "runId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
+            "description": "Agent run / session id (letters, digits, . _ : -; max 128 chars). Every call recorded under it is inspected and reverted together. Replaced by the pinned run when the server pins one."
+          },
+          "stepStatus": {
+            "description": "Return only snapshots in this ledger state, e.g. \"blocked\" for gate refusals or \"revert_failed\" for steps a revert halted on. Omit for every snapshot.",
+            "type": "string",
+            "enum": [
+              "pending",
+              "applied",
+              "blocked",
+              "failed",
+              "reverting",
+              "reverted",
+              "revert_failed"
+            ]
+          },
+          "airlockStatus": {
+            "description": "Return only airlock emails and Slack posts in this queue state, e.g. \"held\" for messages rollikey_revert can still cancel. Omit for every message.",
+            "type": "string",
+            "enum": [
+              "held",
+              "releasing",
+              "released",
+              "cancelled",
+              "failed"
+            ]
+          }
+        },
+        "required": [
+          "runId"
+        ],
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "rollikey_revert",
+      "description": "Undo a whole run: fence it, cancel its emails and Slack posts still held in the airlock, then reverse every applied step in strict last-in-first-out order. Operator tool. Use rollikey_get_run instead to inspect a run without changing it, and rollikey_stripe_capture_holds to settle a run that is correct.\n\nRows, refunds, holds, S3 objects, GitHub items and Slack messages return to their saved state; created GitHub items are closed. LIFO halts at the first step it cannot undo (drift after the agent, a merged pull request, a failed compensation, or a call in flight, code in_flight) and leaves older steps untouched. Delivered emails and webhook Slack posts cannot be recalled. Afterwards every call in the run fails with code \"run_fenced\".\n\nCalling again with the same runId resumes. onDrift covers every remaining step: \"halt\" (default) stops at each drifted target, \"overwrite\" restores them all. skipStepIds passes over only the listed, operator-acknowledged revert_failed steps, leaving their side effect in place, so earlier steps unwind under \"halt\" without a run-wide overwrite.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "runId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
+            "description": "Agent run / session id (letters, digits, . _ : -; max 128 chars). Every call recorded under it is inspected and reverted together. Replaced by the pinned run when the server pins one."
+          },
+          "onDrift": {
+            "description": "When live state changed after the agent: \"halt\" (default) stops for review; \"overwrite\" restores anyway.",
+            "type": "string",
+            "enum": [
+              "halt",
+              "overwrite"
+            ]
+          },
+          "skipStepIds": {
+            "description": "Operator only: snapshot ids of acknowledged revert_failed steps to skip so LIFO can continue past them. Their side effect stays in place.",
+            "maxItems": 500,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^\\d{1,19}$",
+              "description": "Snapshot id."
+            }
+          }
+        },
+        "required": [
+          "runId"
+        ],
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": true,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "rollikey_db_insert",
+      "description": "Insert new rows into one Postgres table, recording each stored row so rollikey_revert can delete exactly those rows. Use rollikey_db_update instead to change rows that already exist, and rollikey_db_delete to remove them.\n\nEntries of rows may name different columns; omitted columns take the table default, and \"id\" can be left out when the table generates it. All rows are written in one transaction, so a constraint violation inserts none. Protected tables and tables without a single-column \"id\" primary key are refused. More than 10 rows in one call, more than $1,000 summed over the configured money columns, or a configured per-run dollar / item cap returns isError: true with status \"blocked\" before anything is written, and the refusal is logged in the run ledger. rollikey_revert halts with code row_drift if an inserted row was edited afterwards, unless onDrift is \"overwrite\". Error codes: \"run_fenced\" (the run was reverted; start a new runId), \"run_busy\" (retry shortly).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "runId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
+            "description": "Agent run / session id (letters, digits, . _ : -; max 128 chars). Every call recorded under it is inspected and reverted together. Replaced by the pinned run when the server pins one."
+          },
+          "table": {
+            "type": "string",
+            "description": "Unquoted name of an ordinary table in the public schema."
+          },
+          "rows": {
+            "minItems": 1,
+            "maxItems": 1000,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "propertyNames": {
+                "type": "string"
+              },
+              "additionalProperties": {
+                "type": [
+                  "string",
+                  "number",
+                  "boolean",
+                  "null"
+                ]
+              },
+              "description": "One row: column name -> scalar value (string, number, boolean or null)."
+            },
+            "description": "Rows to insert, at least one. More than 10 in one call is blocked by the gate, so split larger loads across calls."
+          }
+        },
+        "required": [
+          "runId",
+          "table",
+          "rows"
+        ],
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "rollikey_db_update",
+      "description": "Change column values on existing rows of one Postgres table, snapshotting every matched row first so rollikey_revert can restore it exactly. Use rollikey_db_insert instead to add rows, and rollikey_db_delete to remove them.\n\nwhere conditions combine with AND, and {} matches the whole table, which trips the gate on any table with more than 10 rows. Matching more than 10 rows, changing the configured money columns by more than $1,000 in total, writing a column that a cascading foreign key references, or a configured per-run dollar / item cap returns isError: true with status \"blocked\" before anything is written, and the refusal is logged in the run ledger. Protected tables and tables without a single-column \"id\" primary key are refused. rollikey_revert restores only the columns named in set, and halts with code row_drift if one of them was changed again afterwards, unless onDrift is \"overwrite\". Error codes: \"run_fenced\" (the run was reverted; start a new runId), \"run_busy\" (retry shortly).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "runId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
+            "description": "Agent run / session id (letters, digits, . _ : -; max 128 chars). Every call recorded under it is inspected and reverted together. Replaced by the pinned run when the server pins one."
+          },
+          "table": {
+            "type": "string",
+            "description": "Unquoted name of an ordinary table in the public schema."
+          },
+          "where": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "description": "Shorthand for {op: \"eq\", value}.",
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean",
+                    "null"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "op": {
+                      "type": "string",
+                      "enum": [
+                        "eq",
+                        "neq",
+                        "lt",
+                        "lte",
+                        "gt",
+                        "gte",
+                        "in",
+                        "not_in",
+                        "like",
+                        "ilike",
+                        "is_null",
+                        "not_null"
+                      ],
+                      "description": "Comparison operator. in / not_in take an array; is_null / not_null take no value; all others take one scalar."
+                    },
+                    "value": {
+                      "description": "Operand for op: a scalar, or an array for in / not_in. Omit for is_null / not_null.",
+                      "anyOf": [
+                        {
+                          "type": [
+                            "string",
+                            "number",
+                            "boolean",
+                            "null"
+                          ]
+                        },
+                        {
+                          "type": "array",
+                          "items": {
+                            "type": [
+                              "string",
+                              "number",
+                              "boolean",
+                              "null"
+                            ]
+                          }
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "op"
+                  ],
+                  "description": "Explicit filter {op, value}."
+                }
+              ]
+            },
+            "description": "Row filter: column name -> value (equality) or {op, value}. Conditions are AND-ed; {} matches every row."
+          },
+          "set": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {
+              "type": [
+                "string",
+                "number",
+                "boolean",
+                "null"
+              ]
+            },
+            "description": "Columns to write: column name -> new scalar value. At least one column; \"id\" and generated columns are rejected."
+          }
+        },
+        "required": [
+          "runId",
+          "table",
+          "where",
+          "set"
+        ],
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "rollikey_db_delete",
+      "description": "Remove rows from one Postgres table, snapshotting each deleted row in full so rollikey_revert can re-insert it. Use rollikey_db_update instead to change values or soft-delete through a status column, and rollikey_db_insert to add rows.\n\nKeys of where combine with AND: {\"status\": \"expired\", \"plan\": \"trial\"} deletes only rows matching both, while an empty {} scans the whole table and trips the gate on any table with more than 10 rows. Protected tables and tables without a single-column \"id\" primary key are refused.\n\nMatching more than 10 rows, removing more than $1,000, a table referenced by an ON DELETE CASCADE / SET NULL foreign key, or a configured per-run cap returns isError: true with status \"blocked\" and deletes nothing. rollikey_revert re-inserts the saved rows under their original ids (OVERRIDING SYSTEM VALUE), halting with code row_drift if an id was created again, or cascade_blocked if the restore would cascade through a foreign key. Error codes: \"run_fenced\" (the run was reverted; start a new runId), \"run_busy\" (retry shortly).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "runId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
+            "description": "Agent run / session id (letters, digits, . _ : -; max 128 chars). Every call recorded under it is inspected and reverted together. Replaced by the pinned run when the server pins one."
+          },
+          "table": {
+            "type": "string",
+            "description": "Unquoted name of an ordinary table in the public schema."
+          },
+          "where": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "description": "Shorthand for {op: \"eq\", value}.",
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean",
+                    "null"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "op": {
+                      "type": "string",
+                      "enum": [
+                        "eq",
+                        "neq",
+                        "lt",
+                        "lte",
+                        "gt",
+                        "gte",
+                        "in",
+                        "not_in",
+                        "like",
+                        "ilike",
+                        "is_null",
+                        "not_null"
+                      ],
+                      "description": "Comparison operator. in / not_in take an array; is_null / not_null take no value; all others take one scalar."
+                    },
+                    "value": {
+                      "description": "Operand for op: a scalar, or an array for in / not_in. Omit for is_null / not_null.",
+                      "anyOf": [
+                        {
+                          "type": [
+                            "string",
+                            "number",
+                            "boolean",
+                            "null"
+                          ]
+                        },
+                        {
+                          "type": "array",
+                          "items": {
+                            "type": [
+                              "string",
+                              "number",
+                              "boolean",
+                              "null"
+                            ]
+                          }
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "op"
+                  ],
+                  "description": "Explicit filter {op, value}."
+                }
+              ]
+            },
+            "description": "Row filter: column name -> value (equality) or {op, value}. Conditions are AND-ed; {} matches every row."
+          }
+        },
+        "required": [
+          "runId",
+          "table",
+          "where"
+        ],
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "rollikey_stripe_authorize_hold",
+      "description": "Reserve funds on a card with a manual-capture Stripe payment intent, without charging it. Use it at the start of a run; use rollikey_stripe_capture_holds to charge the run's holds once the run is verified, and rollikey_stripe_refund for money already captured.\n\nIt needs a Stripe test-mode key (live keys are refused); in hosted Connect mode the hold is created on the connected account. With paymentMethodId the intent is confirmed at once and holdStatus is \"requires_capture\"; without it the intent stays unconfirmed, reserves nothing, and capture later skips it.\n\nMore than $1,000 in one call returns isError: true with status \"blocked\" before Stripe is called. So does a per-run cap, which is off unless the operator sets ROLLIKEY_MAX_RUN_DOLLARS or ROLLIKEY_MAX_RUN_ITEMS: it adds this hold's amount, and one item, to the totals of every step of the run still applied or pending, so reverted, failed and blocked steps do not count. A declined card returns status \"error\" and holds nothing. Every call creates a new hold, so never retry status \"pending\" (outcome unknown). rollikey_revert reconciles a pending hold, cancels an uncaptured one and refunds a captured one. Codes \"run_fenced\" (the run was reverted; start a new runId) and \"run_busy\" (retry shortly) both mean no hold was created.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "runId": {
+            "type": "string",
+            "description": "Agent run / session id (letters, digits, . _ : -; max 128 chars). Every call recorded under it is inspected and reverted together. Replaced by the pinned run when the server pins one."
+          },
+          "amountCents": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Amount to hold in the smallest currency unit."
+          },
+          "currency": {
+            "default": "usd",
+            "description": "Three-letter ISO currency code. Defaults to \"usd\".",
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 3
+          },
+          "customerId": {
+            "description": "Stripe customer to charge (cus_...).",
+            "type": "string",
+            "format": "starts_with",
+            "pattern": "^cus_.*"
+          },
+          "paymentMethodId": {
+            "description": "Saved payment method to authorize (pm_...).",
+            "type": "string",
+            "format": "starts_with",
+            "pattern": "^pm_.*"
+          },
+          "description": {
+            "description": "Free-text description stored on the payment intent (max 500 chars).",
+            "type": "string",
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "runId",
+          "amountCents"
+        ],
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "rollikey_stripe_capture_holds",
+      "description": "Charge the Stripe holds a run authorized with rollikey_stripe_authorize_hold; operator tool. Call it only after the run was verified with rollikey_get_run; call rollikey_revert instead to release the holds of a run that went wrong, and rollikey_stripe_refund to return money that was already captured.\n\nOmitting paymentIntentIds settles every open hold of runId. Passing it captures only those: each listed pi_ id must be an applied authorize_hold step of this run, checked before any capture runs, so one unknown id fails the whole call with code unknown_hold.\n\nSettlement runs under the run's advisory lock, best effort and one hold at a time, each on its own account ({ stripeAccount } in hosted Connect mode, where capture also takes the application fee, feeCents). Holds already captured, never confirmed, cancelled or expired land in skipped, so repeating is safe. A failed capture lands in failed, without isError and without rolling back settled holds, so check failed. Exempt from the gate and per-run caps. Error codes: \"run_fenced\" (the run was reverted), \"run_busy\" (retry shortly).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "runId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
+            "description": "Agent run / session id (letters, digits, . _ : -; max 128 chars). Every call recorded under it is inspected and reverted together. Replaced by the pinned run when the server pins one."
+          },
+          "paymentIntentIds": {
+            "description": "Payment intents to capture, each as returned by rollikey_stripe_authorize_hold in this run. Omit to capture every open hold of the run.",
+            "minItems": 1,
+            "maxItems": 100,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 255,
+              "format": "starts_with",
+              "pattern": "^pi_.*",
+              "description": "Payment intent id (pi_...)."
+            }
+          }
+        },
+        "required": [
+          "runId"
+        ],
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": true,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "rollikey_stripe_refund",
+      "description": "Return already-captured money on one Stripe payment intent or charge. Use it only for funds that were actually charged; use rollikey_stripe_authorize_hold instead to reserve new funds without charging, and rollikey_stripe_capture_holds to charge holds this run authorized.\n\nPass exactly one of paymentIntentId and chargeId. Omitting amountCents refunds the whole remaining balance, which is resolved first so the gates test the real amount; asking for more than that balance fails with code over_refund. More than $1,000 in one call, or a configured per-run dollar / item cap, returns isError: true with status \"blocked\" before anything is sent to Stripe, and the refusal is logged in the run ledger. A refund cannot be undone directly: rollikey_revert cancels it while it is still cancellable, and otherwise re-charges the same amount to the same customer and payment method (net zero). Status \"pending\" means the Stripe outcome is unknown, and rollikey_revert reconciles it. Error codes: \"run_fenced\" (the run was reverted; start a new runId), \"run_busy\" (retry shortly).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "runId": {
+            "type": "string",
+            "description": "Agent run / session id (letters, digits, . _ : -; max 128 chars). Every call recorded under it is inspected and reverted together. Replaced by the pinned run when the server pins one."
+          },
+          "paymentIntentId": {
+            "description": "Payment intent to refund (pi_...). Provide exactly one of paymentIntentId or chargeId.",
+            "type": "string",
+            "format": "starts_with",
+            "pattern": "^pi_.*"
+          },
+          "chargeId": {
+            "description": "Charge to refund (ch_...). Provide exactly one of paymentIntentId or chargeId.",
+            "type": "string",
+            "format": "starts_with",
+            "pattern": "^ch_.*"
+          },
+          "amountCents": {
+            "description": "Amount to refund in the smallest currency unit. Omit for the full remaining refundable amount.",
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
+          "reason": {
+            "description": "Stripe refund reason recorded on the refund.",
+            "type": "string",
+            "enum": [
+              "duplicate",
+              "fraudulent",
+              "requested_by_customer"
+            ]
+          }
+        },
+        "required": [
+          "runId"
+        ],
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "rollikey_s3_put_object",
+      "description": "Create or overwrite one S3 object. Use it when uploading a new object or overwriting an existing key in S3; use rollikey_s3_delete_objects instead to remove keys or prefixes.\n\nOmitting bucket targets the server default bucket; the recovery-vault bucket is always refused. encoding only says how body is carried in this call (\"base64\" stores the decoded bytes), while contentEncoding is a stored header and compresses nothing. A put replaces the whole object: on an overwritten key, contentType left out falls back to the S3 default, and cacheControl, contentDisposition, contentEncoding, contentLanguage or metadata left out are cleared.\n\nAn existing key is first copied into the vault with its headers and metadata, and rollikey_revert copies that version back; a brand-new key is deleted instead. rollikey_revert halts with code object_drift if the bytes, metadata or one of these headers changed after this write, unless its onDrift is \"overwrite\"; per-object ACLs are not restored.\n\nThree failures return status \"error\". Code object_changed: the key changed while it was being vaulted and nothing was written, so retry. An S3 4xx rejection: nothing was written and the step is marked failed. A timeout or 5xx: the write may still land, so the step stays pending and rollikey_revert waits on it (code in_flight); check rollikey_get_run before writing the key again. Only a configured per-run item cap can block it (status \"blocked\"); the 10-row / $1,000 per-call gate does not apply. Error codes: \"run_fenced\" (the run was reverted; start a new runId), \"run_busy\" (retry shortly).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "runId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
+            "description": "Agent run / session id (letters, digits, . _ : -; max 128 chars). Every call recorded under it is inspected and reverted together. Replaced by the pinned run when the server pins one."
+          },
+          "bucket": {
+            "description": "Bucket name. Omit to use the server default bucket.",
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$"
+          },
+          "key": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1024,
+            "description": "Object key (1-1024 chars)."
+          },
+          "body": {
+            "type": "string",
+            "maxLength": 5000000,
+            "description": "Object content, encoded as given by encoding (max 5,000,000 chars)."
+          },
+          "encoding": {
+            "default": "utf8",
+            "description": "How body is encoded; use base64 for binary content. Defaults to utf8.",
+            "type": "string",
+            "enum": [
+              "utf8",
+              "base64"
+            ]
+          },
+          "contentType": {
+            "description": "Content-Type header, e.g. \"application/json\".",
+            "type": "string"
+          },
+          "cacheControl": {
+            "description": "Cache-Control header.",
+            "type": "string",
+            "maxLength": 1024
+          },
+          "contentDisposition": {
+            "description": "Content-Disposition header.",
+            "type": "string",
+            "maxLength": 1024
+          },
+          "contentEncoding": {
+            "description": "Content-Encoding header.",
+            "type": "string",
+            "maxLength": 256
+          },
+          "contentLanguage": {
+            "description": "Content-Language header.",
+            "type": "string",
+            "maxLength": 256
+          },
+          "metadata": {
+            "description": "User metadata: name -> value (stored as x-amz-meta-*).",
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "runId",
+          "key",
+          "body"
+        ],
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "rollikey_s3_delete_objects",
+      "description": "Delete S3 objects by explicit keys or by prefix, copying each one to the recovery vault first so rollikey_revert can restore it. Use rollikey_s3_put_object instead to create or overwrite an object. Omitting bucket targets the server default bucket; the recovery vault bucket is always refused.\n\nPass exactly one of keys and prefix; prefix is resolved to the keys matching at call time, and those count against the gate. More than 10 objects in one call, or a configured per-run item cap, returns isError: true with status \"blocked\" before anything is deleted, and the refusal is logged in the run ledger. rollikey_revert copies each saved version back with its headers and metadata, and halts with code object_drift if a key was written again after the delete, unless onDrift is \"overwrite\". Error codes: \"run_fenced\" (the run was reverted; start a new runId), \"run_busy\" (retry shortly).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "runId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
+            "description": "Agent run / session id (letters, digits, . _ : -; max 128 chars). Every call recorded under it is inspected and reverted together. Replaced by the pinned run when the server pins one."
+          },
+          "bucket": {
+            "description": "Bucket name. Omit to use the server default bucket.",
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$"
+          },
+          "keys": {
+            "description": "Exact object keys to delete. Provide exactly one of keys or prefix.",
+            "minItems": 1,
+            "maxItems": 5000,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1024
+            }
+          },
+          "prefix": {
+            "description": "Delete every object whose key starts with this. Provide exactly one of keys or prefix.",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1024
+          }
+        },
+        "required": [
+          "runId"
+        ],
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "rollikey_github_create_item",
+      "description": "Open one new GitHub issue or pull request, recording its number so rollikey_revert can close it. Use rollikey_github_update_items instead to edit, close or reopen items that already exist.\n\nkind picks the path: \"issue\" rejects head and base, while \"pull\" requires both (the branch holding the changes, and the branch to merge into) and never merges. Pass owner and repo together, or omit both for the server default repository. GitHub cannot delete either kind, so rollikey_revert closes the item instead (an issue as \"not planned\"); it halts with code item_drift if the title, body or state changed after creation, unless onDrift is \"overwrite\", and with code pull_merged for a merged pull request. More than 10 creations in one run, or a configured per-run item cap, returns isError: true with status \"blocked\" and creates nothing (logged in the run ledger). A timeout leaves the step pending, and revert waits on it (code in_flight). Error codes: \"run_fenced\" (the run was reverted; start a new runId), \"run_busy\" (retry shortly).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "runId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
+            "description": "Agent run / session id (letters, digits, . _ : -; max 128 chars). Every call recorded under it is inspected and reverted together. Replaced by the pinned run when the server pins one."
+          },
+          "owner": {
+            "description": "Repository owner. Pass together with repo, or omit both to use the server default repository.",
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_.-]{1,100}$"
+          },
+          "repo": {
+            "description": "Repository name. Pass together with owner, or omit both to use the server default repository.",
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_.-]{1,100}$"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "issue",
+              "pull"
+            ],
+            "description": "What to create: \"issue\" or \"pull\" (a pull request)."
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256,
+            "description": "Title of the new item (1-256 chars)."
+          },
+          "body": {
+            "description": "Markdown body. Omit for an empty body.",
+            "type": "string",
+            "maxLength": 65536
+          },
+          "labels": {
+            "description": "Labels to apply; each must already exist in the repository.",
+            "maxItems": 100,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 50,
+              "description": "Label name."
+            }
+          },
+          "assignees": {
+            "description": "Logins to assign (max 10).",
+            "maxItems": 10,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9-]{1,39}$",
+              "description": "GitHub login."
+            }
+          },
+          "head": {
+            "description": "Pull requests only, required for kind \"pull\": branch holding the changes, or owner:branch from a fork. Rejected for kind \"issue\".",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "base": {
+            "description": "Pull requests only, required for kind \"pull\": branch the changes merge into. Rejected for kind \"issue\".",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          }
+        },
+        "required": [
+          "runId",
+          "kind",
+          "title"
+        ],
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "rollikey_github_update_items",
+      "description": "Edit, close or reopen existing GitHub issues or pull requests, snapshotting each first so rollikey_revert can restore it; it never merges or deletes. Use rollikey_github_create_item instead to open a new one. The server's GITHUB_TOKEN authenticates requests and needs repository write access; a 401 or 403 from GitHub returns status \"error\". With no token, an offline sandbox is edited instead.\n\nOmitting both owner and repo targets the server's GITHUB_DEFAULT_REPO. patch is partial: only the keys present are sent, so omitting labels or body keeps them, while labels: [] or body: \"\" clears them on every listed item. rollikey_revert restores and drift-checks only those keys, ignoring later edits to omitted fields. An empty patch, or base with kind \"issue\", fails with code invalid_patch before any API call.\n\nMore than 10 numbers, or a per-run item cap (ROLLIKEY_MAX_RUN_ITEMS), returns isError: true with status \"blocked\" before any item is read. Every item is fetched before the first PATCH, so an unknown number changes nothing. Two codes abort before any PATCH is sent: \"run_fenced\" for a reverted run (start a new runId), \"run_busy\" when the run lock stays held for 5s (retry shortly).\n\nA PATCH failure stops the batch with status \"error\". A 30s timeout, network error, 408, 429 or 5xx may still land, so rollikey_revert waits on that step (code in_flight); another 4xx left that item unchanged. rollikey_revert undoes only items already changed, halting with code item_drift if a patched field was edited afterwards, unless its onDrift is \"overwrite\".",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "runId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
+            "description": "Agent run / session id (letters, digits, . _ : -; max 128 chars). Every call recorded under it is inspected and reverted together. Replaced by the pinned run when the server pins one."
+          },
+          "owner": {
+            "description": "Repository owner. Pass together with repo, or omit both to use the server default repository.",
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_.-]{1,100}$"
+          },
+          "repo": {
+            "description": "Repository name. Pass together with owner, or omit both to use the server default repository.",
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_.-]{1,100}$"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "issue",
+              "pull"
+            ],
+            "description": "What to update: \"issue\" or \"pull\" (a pull request)."
+          },
+          "numbers": {
+            "minItems": 1,
+            "maxItems": 500,
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991,
+              "description": "Issue or pull request number."
+            },
+            "description": "Numbers of the items to update, all of the given kind. More than 10 in one call is blocked by the gate."
+          },
+          "patch": {
+            "description": "Fields to change on every listed item. Needed on every call with at least one field; fields left out stay as they are.",
+            "type": "object",
+            "properties": {
+              "title": {
+                "description": "New title (1-256 chars).",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256
+              },
+              "body": {
+                "description": "New body; null clears it.",
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "maxLength": 65536
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "state": {
+                "description": "\"closed\" closes the item, \"open\" reopens it.",
+                "type": "string",
+                "enum": [
+                  "open",
+                  "closed"
+                ]
+              },
+              "labels": {
+                "description": "Full replacement label set (max 100); [] removes every label.",
+                "maxItems": 100,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "description": "Label name."
+                }
+              },
+              "base": {
+                "description": "New base branch. Only for kind \"pull\"; rejected for kind \"issue\".",
+                "type": "string"
+              }
+            }
+          }
+        },
+        "required": [
+          "runId",
+          "kind",
+          "numbers"
+        ],
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "rollikey_slack_post",
+      "description": "Post one new Slack message to a channel or into a thread. Use rollikey_slack_edit_message instead to change a message that is already posted, and rollikey_send_email for email, which is always held.\n\nchannel is a channel name, with or without \"#\", or a channel ID. threadTs is the ts of a parent message and makes the post a reply in its thread; it never changes routing. Three checks send a post to the airlock. A broadcast mention in text: <!here>, <!channel>, <!everyone>, <!subteam^ID>, or @here / @channel / @everyone. A channel name starting with a configured external / shared prefix; a channel ID is not matched. A server posting through an incoming webhook instead of a bot token, which also drops threadTs.\n\nA held post waits at least 60s and returns status \"held\" with releaseAt and no ts; once released, rollikey_get_run shows its ts. Any other post is delivered at once and returns status \"applied\" with ts, the value rollikey_slack_edit_message and threadTs take. rollikey_revert cancels a held post before delivery, and deletes a delivered one by its resolved channel ID and ts; a post delivered over a webhook cannot be recalled.\n\nEach call posts a new message, so repeating a call posts a duplicate. More than 10 posts in one run, or a configured per-run item cap, returns isError: true with status \"blocked\" and posts nothing. Codes \"run_fenced\" (the run was reverted; start a new runId) and \"run_busy\" both come before anything is queued or sent, so run_busy is safe to retry. After a Slack timeout the outcome is unknown: check rollikey_get_run before posting again.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "runId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
+            "description": "Agent run / session id (letters, digits, . _ : -; max 128 chars). Every call recorded under it is inspected and reverted together. Replaced by the pinned run when the server pins one."
+          },
+          "channel": {
+            "type": "string",
+            "pattern": "^#?[A-Za-z0-9._-]{1,80}$",
+            "description": "Channel name, with or without a leading \"#\"."
+          },
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000,
+            "description": "Message text (1-4000 chars). Broadcast mentions route the post through the airlock."
+          },
+          "threadTs": {
+            "description": "ts of the parent message to reply to in a thread. Omit for a top-level post.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "runId",
+          "channel",
+          "text"
+        ],
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "rollikey_slack_edit_message",
+      "description": "Replace the text of one Slack message the bot has already posted, saving the previous text so rollikey_revert can put it back. Use rollikey_slack_post instead to send a new message; this tool cannot delete a message, only rollikey_revert of the run that posted it does.\n\nchannel and ts together identify the message: pass both exactly as a rollikey_slack_post result with status \"applied\" returned them (a post still held in the airlock has no ts yet, and webhook messages cannot be edited). ts does not change when a message is edited, so later edits reuse it. text is the complete new message, not an addition: to append a line, send the old text plus the new line. For example, {\"runId\": \"task-42\", \"channel\": \"eng\", \"ts\": \"1712345678.000200\", \"text\": \"Deploy moved to 6pm\"}.\n\nThe edit overwrites the visible text in place and takes effect at once, bypassing the airlock, and Slack marks the message as edited. The previous text survives only in the run ledger, so rollikey_revert is the one way back; it halts with code message_drift if the message was edited again afterwards, unless onDrift is \"overwrite\". Because nothing is held, text that adds a broadcast mention the message did not already carry (<!here>, <!channel>, <!everyone> or their @ forms) returns isError: true with status \"blocked\" and changes nothing, as do more than 10 edits in one run or a configured per-run item cap; refusals are logged in the run ledger. An unknown ts fails with code message_not_found. Error codes: \"run_fenced\" (the run was reverted; start a new runId), \"run_busy\" (retry shortly).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "runId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
+            "description": "Agent run / session id (letters, digits, . _ : -; max 128 chars). Every call recorded under it is inspected and reverted together. Replaced by the pinned run when the server pins one."
+          },
+          "channel": {
+            "type": "string",
+            "pattern": "^#?[A-Za-z0-9._-]{1,80}$",
+            "description": "Channel name, with or without a leading \"#\"."
+          },
+          "ts": {
+            "type": "string",
+            "pattern": "^\\d{1,12}\\.\\d{1,24}$",
+            "description": "Slack message ts, e.g. \"1712345678.000200\"."
+          },
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000,
+            "description": "New message text (1-4000 chars)."
+          }
+        },
+        "required": [
+          "runId",
+          "channel",
+          "ts",
+          "text"
+        ],
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "rollikey_send_email",
+      "description": "Queue one outbound email in the staging airlock, delivered no earlier than 60s later. Use rollikey_slack_post instead for Slack, where only high-blast posts are held. rollikey_revert inside the hold cancels the email; once delivered it cannot be recalled.\n\nThe call itself sends nothing, which is why it is not marked destructive: it returns status \"held\" with releaseAt, and a separate airlock worker later sends one message to every address in to, never for a reverted run. Delivery outcomes are not reported back to this call: a definitive SMTP rejection is retried with backoff and marked \"failed\" after 5 attempts, while an ambiguous one stays \"releasing\" and is never resent; rollikey_get_run shows status, attempts and error. At least one of text and html is required. Each call counts as one item toward a configured per-run item cap, whose refusal returns isError: true with status \"blocked\". Error codes: \"run_fenced\" (the run was reverted; start a new runId), \"run_busy\" (retry shortly).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "runId": {
+            "type": "string",
+            "description": "Agent run / session id (letters, digits, . _ : -; max 128 chars). Every call recorded under it is inspected and reverted together. Replaced by the pinned run when the server pins one."
+          },
+          "to": {
+            "description": "Recipient addresses (1-50); all receive the same single message.",
+            "minItems": 1,
+            "maxItems": 50,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "email",
+              "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$",
+              "description": "Recipient address."
+            }
+          },
+          "subject": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 998,
+            "description": "Subject line (1-998 chars)."
+          },
+          "text": {
+            "description": "Plain-text body. Provide text, html or both.",
+            "type": "string"
+          },
+          "html": {
+            "description": "HTML body. Provide text, html or both.",
+            "type": "string"
+          },
+          "from": {
+            "description": "Sender address. Omit to use the server default sender.",
+            "type": "string",
+            "format": "email",
+            "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$"
+          }
+        },
+        "required": [
+          "runId",
+          "to",
+          "subject"
+        ],
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": true
+      }
+    }
+  ],
+  "serverInfo": {
+    "name": "rollikey",
+    "version": "0.2.4"
+  },
+  "protocolVersion": null,
+  "instructions": "Rollikey gates, snapshots and can revert every write an agent makes through its rollikey_* tools: Postgres rows (insert, update, delete), Stripe holds and refunds, S3 objects (put, delete), GitHub issues and pull requests (create, update), Slack messages (post, edit) and email. Use one runId per task and pass it to every mutating call, so the calls are inspected and reverted together. Inspect a run read-only with rollikey_get_run (or the resource rollikey://runs/{runId}) before settling it; its stepStatus and airlockStatus filters narrow the record. If the run is correct, settle its Stripe holds with rollikey_stripe_capture_holds (all of them, or a paymentIntentIds subset); if not, call rollikey_revert, which fences the run, cancels emails and Slack posts still held in the 60s airlock, and unwinds applied steps in strict LIFO order. A result with isError: true and status \"blocked\" means a gate refused the call and nothing executed; code \"run_fenced\" means the run was reverted (start a new runId); \"run_busy\" means retry shortly.",
+  "durationMs": 13522,
+  "stderr": "[rollikey] MCP server on stdio (airlock worker: on)\n[ioredis] Unhandled error event: AggregateError [ECONNREFUSED]: \n    at internalConnectMultiple (node:net:1135:18)\n    at afterConnectMultiple (node:net:1716:7)\ntime=\"2026-12-08T07:30:20-05:00\" level=error msg=\"Error forwarding signal 15 to container cfd903925417d22f9101a43f3417b1e91708a90f9df222a674334d53a75e0d3a: container has already been removed\"\n"
+}
