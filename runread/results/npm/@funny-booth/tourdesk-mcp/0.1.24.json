@@ -1,0 +1,4699 @@
+{
+  "format": "smallprint-runread/1",
+  "registry": "npm",
+  "name": "@funny-booth/tourdesk-mcp",
+  "version": "0.1.24",
+  "integrity": {
+    "dist": "sha512-L0HgdEA61XpvMJZ26oTBqkMgT9rCJpeFe3W3naCwjX1UQEmNQh/S0Ps/8dpnnjgQoXYDaM7SuB0anT3m1Lf9JA==",
+    "installed": "sha512-L0HgdEA61XpvMJZ26oTBqkMgT9rCJpeFe3W3naCwjX1UQEmNQh/S0Ps/8dpnnjgQoXYDaM7SuB0anT3m1Lf9JA=="
+  },
+  "bin": "node_modules/@funny-booth/tourdesk-mcp/dist/index.js",
+  "main": null,
+  "resolved": {
+    "zod": "4.6.7",
+    "sdk": "1.32.2",
+    "ajv": "8.20.0",
+    "typebox": null
+  },
+  "installScriptsRan": false,
+  "envNames": [],
+  "args": [],
+  "run": {
+    "host": "es-backend",
+    "container": "podman",
+    "image": "docker.io/library/node:22-bookworm-slim",
+    "node": "v22.24.0",
+    "sdk": "1.32.1",
+    "at": "2026-12-15T15:35:38.500Z"
+  },
+  "status": "tools",
+  "tools": [
+    {
+      "name": "get_case",
+      "description": "案件と、その行程・手配の予定・手配・請求（明細つき）・書類・乗客（旅券番号は下4桁）を返す。原価とパスポートの全部は含めない",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "caseId": {
+            "type": "string",
+            "minLength": 1,
+            "description": "案件番号（T-YYMM-NN）"
+          }
+        },
+        "required": [
+          "caseId"
+        ],
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      }
+    },
+    {
+      "name": "list_cases",
+      "description": "案件の一覧（要約と状況）。取り消しは指定したときだけ",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "state": {
+            "description": "状況（quote 見積もり中／apply 申込待ち／arranging 手配中／fixed 確定／finalSent 最終送付済み／declined 見送り／cancelled 取り消し）",
+            "type": "string",
+            "enum": [
+              "quote",
+              "apply",
+              "hold",
+              "arranging",
+              "fixed",
+              "finalSent",
+              "declined",
+              "cancelled"
+            ]
+          },
+          "from": {
+            "description": "出発日がこの日から（YYYY-MM-DD。'today'＝会社の時間（タシケント）の今日を道具が入れる（機体の日付を書かない））",
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+              },
+              {
+                "type": "string",
+                "const": "today"
+              }
+            ]
+          },
+          "to": {
+            "description": "出発日がこの日まで（YYYY-MM-DD。'today'＝会社の時間（タシケント）の今日を道具が入れる（機体の日付を書かない））",
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+              },
+              {
+                "type": "string",
+                "const": "today"
+              }
+            ]
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "tour",
+              "train",
+              "corp"
+            ]
+          },
+          "staff": {
+            "description": "担当",
+            "type": "string"
+          },
+          "includeCancelled": {
+            "description": "取り消しと見送りも含める（state を cancelled・declined にしたときは常に含む）",
+            "type": "boolean"
+          }
+        },
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      }
+    },
+    {
+      "name": "upsert_case",
+      "description": "案件（id が無ければ新規）と行程の行・手配の予定を書く。使わなくなった日の行程は removeDays で外す。人が直した行程（manual）は直さない・外さない。行程を直す・外すと作った工程表を再作成待ちにする。compose で組んだ本文が未決の行程の行の決まりに当たれば undecidedRules（名前・日・問い・choices）を返す＝盛井様に 1 問ずつ聞いて set_rule で書き、同じ compose で撃ち直す",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "case": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "description": "案件番号。無ければ新規（出発日から T-YYMM-NN を振る。出発日が未定なら今日の年月）",
+                "type": "string"
+              },
+              "type": {
+                "description": "新しい案件には要る",
+                "type": "string",
+                "enum": [
+                  "tour",
+                  "train",
+                  "corp"
+                ]
+              },
+              "date": {
+                "description": "出発日。問い合わせの段で未定なら省く（推さない）",
+                "type": "string",
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+              },
+              "end": {
+                "description": "帰着日。未定なら省く",
+                "type": "string",
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+              },
+              "name": {
+                "description": "お客様名。フォームやメールに無ければ省く（推さない）",
+                "type": "string"
+              },
+              "nameUz": {
+                "type": "string"
+              },
+              "pax": {
+                "description": "人数。問い合わせの段で未定なら省く（推さない）。申込書を受けた案件（applied）は date・end・name・pax が全部要る",
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
+              },
+              "tourKey": {
+                "type": "string"
+              },
+              "tourJa": {
+                "type": "string"
+              },
+              "tourUz": {
+                "type": "string"
+              },
+              "route": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "^[^,]+$"
+                }
+              },
+              "plan": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "enum": [
+                      "none",
+                      "city",
+                      "through"
+                    ]
+                  },
+                  {
+                    "type": "string",
+                    "const": ""
+                  }
+                ],
+                "description": "ガイドの記号（none／city／through）。空は決めていない"
+              },
+              "hotelPlan": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "enum": [
+                      "none",
+                      "bb",
+                      "star3",
+                      "star4",
+                      "star5",
+                      "custom"
+                    ]
+                  },
+                  {
+                    "type": "string",
+                    "const": ""
+                  }
+                ],
+                "description": "ホテルの記号（none／bb／star3／star4／star5／custom）。空は決めていない"
+              },
+              "staff": {
+                "type": "string"
+              },
+              "stage": {
+                "type": "string"
+              },
+              "pay": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "total": {
+                "type": "number"
+              },
+              "needs": {
+                "description": "必要な手配（種類 → TRUE／FALSE）。書いた種類だけ変わる",
+                "type": "object",
+                "propertyNames": {
+                  "type": "string",
+                  "enum": [
+                    "hotel",
+                    "train",
+                    "air",
+                    "transfer",
+                    "guide",
+                    "optional",
+                    "restaurant"
+                  ]
+                },
+                "additionalProperties": {
+                  "type": "boolean"
+                },
+                "required": [
+                  "hotel",
+                  "train",
+                  "air",
+                  "transfer",
+                  "guide",
+                  "optional",
+                  "restaurant"
+                ]
+              },
+              "applied": {
+                "description": "申込書を受け取った日（YYYY-MM-DD・空で戻す。'today'＝会社の時間（タシケント）の今日を道具が入れる（機体の日付を書かない）。会社の今日より先の日は断る）",
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                  },
+                  {
+                    "type": "string",
+                    "const": "today"
+                  },
+                  {
+                    "type": "string",
+                    "const": ""
+                  }
+                ]
+              },
+              "quoteSent": {
+                "description": "見積もりを送った日（YYYY-MM-DD・空で戻す。'today'＝会社の時間（タシケント）の今日を道具が入れる（機体の日付を書かない）。会社の今日より先の日は断る）",
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                  },
+                  {
+                    "type": "string",
+                    "const": "today"
+                  },
+                  {
+                    "type": "string",
+                    "const": ""
+                  }
+                ]
+              },
+              "finalSent": {
+                "description": "最終行程表を送った日（YYYY-MM-DD・空で戻す。'today'＝会社の時間（タシケント）の今日を道具が入れる（機体の日付を書かない）。会社の今日より先の日は断る）",
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                  },
+                  {
+                    "type": "string",
+                    "const": "today"
+                  },
+                  {
+                    "type": "string",
+                    "const": ""
+                  }
+                ]
+              },
+              "cancelled": {
+                "description": "取り消しの日（YYYY-MM-DD・空で戻す。'today'＝会社の時間（タシケント）の今日を道具が入れる（機体の日付を書かない）。会社の今日より先の日は断る）",
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                  },
+                  {
+                    "type": "string",
+                    "const": "today"
+                  },
+                  {
+                    "type": "string",
+                    "const": ""
+                  }
+                ]
+              },
+              "declined": {
+                "description": "見送りの日（盛井様に頼まれたときだけ。日数で自動にしない）（YYYY-MM-DD・空で戻す。'today'＝会社の時間（タシケント）の今日を道具が入れる（機体の日付を書かない）。会社の今日より先の日は断る）",
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                  },
+                  {
+                    "type": "string",
+                    "const": "today"
+                  },
+                  {
+                    "type": "string",
+                    "const": ""
+                  }
+                ]
+              },
+              "customerWish": {
+                "type": "object",
+                "properties": {
+                  "lang": {
+                    "type": "string",
+                    "enum": [
+                      "ja",
+                      "uz"
+                    ]
+                  },
+                  "text": {
+                    "type": "string"
+                  },
+                  "tr": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "lang",
+                  "text"
+                ],
+                "description": "自由記入：原文の言語・原文・訳（訳を付けないなら省く＝翻訳待ち）"
+              },
+              "staffNote": {
+                "type": "object",
+                "properties": {
+                  "lang": {
+                    "type": "string",
+                    "enum": [
+                      "ja",
+                      "uz"
+                    ]
+                  },
+                  "text": {
+                    "type": "string"
+                  },
+                  "tr": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "lang",
+                  "text"
+                ],
+                "description": "自由記入：原文の言語・原文・訳（訳を付けないなら省く＝翻訳待ち）"
+              },
+              "nameplate": {
+                "type": "string"
+              },
+              "customerId": {
+                "type": "string"
+              },
+              "email": {
+                "type": "string"
+              },
+              "phone": {
+                "type": "string"
+              },
+              "leader": {
+                "description": "団体の代表者（支払いと連絡をまとめる人）の名前",
+                "type": "string"
+              },
+              "nameplateBy": {
+                "description": "ネームプレートの担当（スタッフの名前）",
+                "type": "string"
+              },
+              "nbOn": {
+                "description": "法人：先方の予約確定（新規予約／NB）を受けた日。空の法人の案件は先押さえ（先方の出発日ごとにホテルを先に押さえた物）（YYYY-MM-DD・空で戻す。'today'＝会社の時間（タシケント）の今日を道具が入れる（機体の日付を書かない）。会社の今日より先の日は断る）",
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                  },
+                  {
+                    "type": "string",
+                    "const": "today"
+                  },
+                  {
+                    "type": "string",
+                    "const": ""
+                  }
+                ]
+              },
+              "roomsTrimmed": {
+                "description": "法人：先押さえの余った部屋をホテルに返した日（余りが無かったときもその日）（YYYY-MM-DD・空で戻す。'today'＝会社の時間（タシケント）の今日を道具が入れる（機体の日付を書かない）。会社の今日より先の日は断る）",
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                  },
+                  {
+                    "type": "string",
+                    "const": "today"
+                  },
+                  {
+                    "type": "string",
+                    "const": ""
+                  }
+                ]
+              },
+              "partnerFinal": {
+                "description": "法人：先方の FINAL（itinerary）を受け取った日。照らし合わせたら finalChecked は人が管理画面で付ける（YYYY-MM-DD・空で戻す。'today'＝会社の時間（タシケント）の今日を道具が入れる（機体の日付を書かない）。会社の今日より先の日は断る）",
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                  },
+                  {
+                    "type": "string",
+                    "const": "today"
+                  },
+                  {
+                    "type": "string",
+                    "const": ""
+                  }
+                ]
+              },
+              "includes": {
+                "description": "料金に含まれるもの（見積もり・最終工程表）。案件ごとに書き換えるときだけ。空の一覧で設定 document.includes に戻す",
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "excludes": {
+                "description": "料金に含まれないもの。ここに書いた物は設定 document.excludes の文（食事代・お土産代・チップなど）に足される＝設定の行は消えない（同じ項目・言い直した項目は案件の書き方が勝つ）。空の一覧で設定の文だけに戻す",
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "hotelExamples": {
+                "description": "見積もりの「ホテル情報（下記と同等クラス）」の都市ごとの例（行程の順）。省けば設定 document.hotelExamples のホテルのランクの例。空の一覧で設定に戻す",
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "city": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "hotels": {
+                      "minItems": 1,
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    }
+                  },
+                  "required": [
+                    "city",
+                    "hotels"
+                  ]
+                }
+              }
+            },
+            "additionalProperties": false
+          },
+          "rev": {
+            "description": "既にある案件を直すときは読んだときの rev（違えば書かない）",
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "days": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "description": "行程の番号。無ければ新しい行",
+                  "type": "string"
+                },
+                "rev": {
+                  "description": "既にある行を直すときは読んだときの rev",
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "date": {
+                  "type": "string",
+                  "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                },
+                "city": {
+                  "type": "string"
+                },
+                "guide": {
+                  "type": "string"
+                },
+                "stay": {
+                  "type": "string"
+                },
+                "body": {
+                  "description": "本文を係が書くとき（ひな型の行を写す日は書かない＝compose で組む）",
+                  "type": "object",
+                  "properties": {
+                    "lang": {
+                      "type": "string",
+                      "enum": [
+                        "ja",
+                        "uz"
+                      ]
+                    },
+                    "text": {
+                      "type": "string"
+                    },
+                    "tr": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "lang",
+                    "text"
+                  ]
+                },
+                "compose": {
+                  "type": "object",
+                  "properties": {
+                    "parts": {
+                      "minItems": 1,
+                      "type": "array",
+                      "items": {
+                        "anyOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "template": {
+                                "type": "object",
+                                "properties": {
+                                  "tourKey": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "description": "ひな型の記号（tours の名前か別名）"
+                                  },
+                                  "plan": {
+                                    "type": "string",
+                                    "enum": [
+                                      "none",
+                                      "city",
+                                      "through"
+                                    ]
+                                  },
+                                  "day": {
+                                    "type": "integer",
+                                    "exclusiveMinimum": 0,
+                                    "maximum": 9007199254740991
+                                  }
+                                },
+                                "required": [
+                                  "tourKey",
+                                  "plan",
+                                  "day"
+                                ]
+                              },
+                              "from": {
+                                "description": "ここから写す（ひな型の行の字。省けば日の頭から）",
+                                "type": "string"
+                              },
+                              "to": {
+                                "description": "ここまで写す（ひな型の行の字。省けば日の終わりまで）",
+                                "type": "string"
+                              },
+                              "skip": {
+                                "description": "範囲の中で使わない行（ひな型の行の字）",
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                }
+                              },
+                              "times": {
+                                "description": "行の頭の時刻を変える行（line＝ひな型の行の字・time＝新しい時刻）",
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "properties": {
+                                    "line": {
+                                      "type": "string"
+                                    },
+                                    "time": {
+                                      "type": "string",
+                                      "pattern": "^(?:翌?\\d{1,2}[:：]\\d{2}(?:頃)?(?:\\s*(?:もしくは|または|〜|～)\\s*翌?\\d{1,2}[:：]\\d{2}(?:頃)?)?|夕刻|午前|午後)$",
+                                      "description": "時刻（「08:30」「18:00頃」「翌0:49」）。書いた字のまま行の頭に置く（「頃」も落とさない）"
+                                    }
+                                  },
+                                  "required": [
+                                    "line",
+                                    "time"
+                                  ]
+                                }
+                              },
+                              "train": {
+                                "description": "「特急列車または普通列車」を選んだ 1 つの種類（「特急列車」）",
+                                "type": "string"
+                              },
+                              "notes": {
+                                "description": "ひな型の行の後ろに足す字（line＝ひな型の行の字・note＝頼みにある字「（ホテルのチェックインは14:00～です）」）",
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "properties": {
+                                    "line": {
+                                      "type": "string"
+                                    },
+                                    "note": {
+                                      "type": "string",
+                                      "minLength": 1
+                                    }
+                                  },
+                                  "required": [
+                                    "line",
+                                    "note"
+                                  ]
+                                }
+                              }
+                            },
+                            "required": [
+                              "template"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "scene": {
+                                "type": "string",
+                                "enum": [
+                                  "ホテルから送迎",
+                                  "列車",
+                                  "国内線",
+                                  "着いて送迎",
+                                  "着いて別の町のホテルへ",
+                                  "着いて観光",
+                                  "着いて夕食へ",
+                                  "空港へ送迎",
+                                  "選ぶ案の前置き",
+                                  "出発まで自由行動",
+                                  "日が入れ替わる"
+                                ]
+                              },
+                              "time": {
+                                "type": "string",
+                                "pattern": "^(?:翌?\\d{1,2}[:：]\\d{2}(?:頃)?(?:\\s*(?:もしくは|または|〜|～)\\s*翌?\\d{1,2}[:：]\\d{2}(?:頃)?)?|夕刻|午前|午後)$",
+                                "description": "時刻（「08:30」「18:00頃」「翌0:49」）。書いた字のまま行の頭に置く（「頃」も落とさない）"
+                              },
+                              "town": {
+                                "description": "その行の町（着く町。都市の記号か日本語）。着いた行で書かなければその日の町（日の city）",
+                                "type": "string"
+                              },
+                              "to": {
+                                "description": "行き先（送迎・列車・国内線。「タシケント駅」「ヒヴァ」）",
+                                "type": "string"
+                              },
+                              "train": {
+                                "description": "列車の種類（「特急列車」）",
+                                "type": "string"
+                              },
+                              "trains": {
+                                "description": "場面「列車」で便を決めずに並べる 2 本（「15:09-16:46」の形）。次の行に「A もしくは B」と書く・time は書かない",
+                                "minItems": 2,
+                                "type": "array",
+                                "items": {
+                                  "type": "string",
+                                  "pattern": "^\\d{1,2}:\\d{2}-\\d{1,2}:\\d{2}$"
+                                }
+                              },
+                              "note": {
+                                "description": "行の後ろに足す字（「（OZ574、21:40発）」）",
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "scene"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "block": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "time": {
+                                "type": "string",
+                                "pattern": "^(?:翌?\\d{1,2}[:：]\\d{2}(?:頃)?(?:\\s*(?:もしくは|または|〜|～)\\s*翌?\\d{1,2}[:：]\\d{2}(?:頃)?)?|夕刻|午前|午後)$",
+                                "description": "時刻（「08:30」「18:00頃」「翌0:49」）。書いた字のまま行の頭に置く（「頃」も落とさない）"
+                              }
+                            },
+                            "required": [
+                              "block"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "choices": {
+                                "minItems": 2,
+                                "type": "array",
+                                "items": {
+                                  "type": "string",
+                                  "minLength": 1
+                                },
+                                "description": "選ぶ案の行（①②…・字のまま）"
+                              }
+                            },
+                            "required": [
+                              "choices"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "request": {
+                                "type": "string",
+                                "minLength": 1,
+                                "description": "お客様の頼み・盛井様の指示から決まる行（字のまま）"
+                              }
+                            },
+                            "required": [
+                              "request"
+                            ],
+                            "additionalProperties": false
+                          }
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "parts"
+                  ],
+                  "additionalProperties": false,
+                  "description": "本文を道具に組ませる（body の代わり）。ひな型の行の範囲・場面（document.sceneLines）・町の観光の段（document.townBlocks）・選ぶ案・頼みの行を上から順に並べる。言い回しは道具が設定の字で書く"
+                },
+                "tr": {
+                  "description": "compose で組む本文の訳（ウズベク語）。組んだ本文と同じ行の数・同じ並び・同じ時刻で 1 行ずつ。行の数が違う日は本文だけ書いて訳は書かず、答えの days.trNotWritten に組んだ本文の行を返す（その日だけ同じ compose と訳で撃ち直す）",
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "required": [
+                "date",
+                "city",
+                "guide",
+                "stay"
+              ]
+            }
+          },
+          "dayTrs": {
+            "description": "訳だけ書く日。compose で組んだ日に本文を送り直さずに訳を書く（答えの days.trNotWritten の id・rev・lines に、同じ行の数・同じ並び・同じ時刻で）。同じ日を days と dayTrs の両方に書かない",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "rev": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991,
+                  "description": "読んだときの rev（答えの days.trNotWritten の rev）"
+                },
+                "tr": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "その日の本文の訳（ウズベク語）。本文と同じ行の数・同じ並び・同じ時刻で 1 行ずつ"
+                }
+              },
+              "required": [
+                "id",
+                "rev",
+                "tr"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "plans": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "description": "予定の番号（PL-…）。無ければ新しい予定",
+                  "type": "string"
+                },
+                "rev": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "hotel",
+                    "train",
+                    "air",
+                    "transfer",
+                    "guide",
+                    "optional",
+                    "restaurant"
+                  ]
+                },
+                "date": {
+                  "type": "string",
+                  "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                },
+                "city": {
+                  "type": "string"
+                },
+                "out": {
+                  "type": "string",
+                  "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                },
+                "from": {
+                  "type": "string"
+                },
+                "to": {
+                  "type": "string"
+                },
+                "dropped": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "kind",
+                "date"
+              ]
+            }
+          },
+          "removeDays": {
+            "description": "外す行程の行（旅程を短くした・日を詰め直して使わなくなった日）。行は消え、書類・管理画面・点検に出なくなる。人が直した行（manual）は外さない＝skippedManual に返る。同じ行を days と removeDays の両方に書かない",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "rev": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991,
+                  "description": "読んだときの rev"
+                }
+              },
+              "required": [
+                "id",
+                "rev"
+              ]
+            }
+          }
+        },
+        "required": [
+          "case"
+        ],
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      }
+    },
+    {
+      "name": "upsert_arrangement",
+      "description": "手配を書く（id が無ければ新規）。案件の新しい手配は arrangements にまとめて 1 回で書く。人が直した送迎の時刻は変えず食い違いとして返す。列車・国内線の時刻が変われば関わる送迎に AI の案と時刻の矛盾を立て、最終行程表を再作成待ちにする",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "arrangement": {
+            "description": "1 つを書く・直す（直す項目だけを書く）。手配先への支払い・集金の受け取りは人だけが付ける（ここには無い）。送迎の時刻を人の言葉で決めたときだけ timeSaidBy を添える（人が直した印になる）",
+            "type": "object",
+            "properties": {
+              "id": {
+                "description": "手配の番号。無ければ新規",
+                "type": "string"
+              },
+              "caseId": {
+                "description": "新しい手配の案件番号",
+                "type": "string"
+              },
+              "kind": {
+                "description": "新しい手配の種類",
+                "type": "string",
+                "enum": [
+                  "hotel",
+                  "train",
+                  "air",
+                  "transfer",
+                  "guide",
+                  "optional",
+                  "restaurant"
+                ]
+              },
+              "planId": {
+                "description": "手配の予定の番号（PL-…）。新しい手配で省けば予定も作る",
+                "type": "string"
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "none",
+                  "asked",
+                  "wt",
+                  "ok",
+                  "cancelled"
+                ]
+              },
+              "staff": {
+                "type": "string"
+              },
+              "pax": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
+              },
+              "date": {
+                "type": "string",
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+              },
+              "city": {
+                "type": "string"
+              },
+              "partner": {
+                "type": "string"
+              },
+              "requestedOn": {
+                "description": "依頼した日（状況を「依頼中」にして省けば今日）（YYYY-MM-DD・空で戻す。'today'＝会社の時間（タシケント）の今日を道具が入れる（機体の日付を書かない）。会社の今日より先の日は断る）",
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                  },
+                  {
+                    "type": "string",
+                    "const": "today"
+                  },
+                  {
+                    "type": "string",
+                    "const": ""
+                  }
+                ]
+              },
+              "answeredOn": {
+                "description": "返事が来た日（YYYY-MM-DD・空で戻す。'today'＝会社の時間（タシケント）の今日を道具が入れる（機体の日付を書かない）。会社の今日より先の日は断る）",
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                  },
+                  {
+                    "type": "string",
+                    "const": "today"
+                  },
+                  {
+                    "type": "string",
+                    "const": ""
+                  }
+                ]
+              },
+              "special": {
+                "type": "object",
+                "properties": {
+                  "lang": {
+                    "type": "string",
+                    "enum": [
+                      "ja",
+                      "uz"
+                    ]
+                  },
+                  "text": {
+                    "type": "string"
+                  },
+                  "tr": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "lang",
+                  "text"
+                ],
+                "description": "自由記入：原文の言語・原文・訳（訳を付けないなら省く＝翻訳待ち）"
+              },
+              "memo": {
+                "type": "object",
+                "properties": {
+                  "lang": {
+                    "type": "string",
+                    "enum": [
+                      "ja",
+                      "uz"
+                    ]
+                  },
+                  "text": {
+                    "type": "string"
+                  },
+                  "tr": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "lang",
+                  "text"
+                ],
+                "description": "自由記入：原文の言語・原文・訳（訳を付けないなら省く＝翻訳待ち）"
+              },
+              "out": {
+                "type": "string",
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+              },
+              "addr": {
+                "type": "string"
+              },
+              "room": {
+                "type": "string"
+              },
+              "rooms": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
+              },
+              "checkIn": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+                  },
+                  {
+                    "type": "string",
+                    "const": ""
+                  }
+                ]
+              },
+              "checkOut": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+                  },
+                  {
+                    "type": "string",
+                    "const": ""
+                  }
+                ]
+              },
+              "breakfastBox": {
+                "type": "boolean"
+              },
+              "self": {
+                "type": "boolean"
+              },
+              "ref": {
+                "type": "string"
+              },
+              "from": {
+                "description": "列車・国内線は都市、送迎は場所 {kind, ja, uz, addr}",
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "enum": [
+                          "intlEco",
+                          "intlBiz",
+                          "domestic",
+                          "north",
+                          "south",
+                          "station",
+                          "hotel",
+                          "border",
+                          "free"
+                        ],
+                        "description": "場所の種類：intlEco=国際線空港（エコノミー）・intlBiz=国際線空港（ビジネス）・domestic=国内線空港・north=北駅・south=南駅・station=駅・hotel=ホテル・border=国境・free=その他の場所"
+                      },
+                      "ja": {
+                        "type": "string"
+                      },
+                      "uz": {
+                        "type": "string"
+                      },
+                      "addr": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "kind"
+                    ]
+                  }
+                ]
+              },
+              "to": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "enum": [
+                          "intlEco",
+                          "intlBiz",
+                          "domestic",
+                          "north",
+                          "south",
+                          "station",
+                          "hotel",
+                          "border",
+                          "free"
+                        ],
+                        "description": "場所の種類：intlEco=国際線空港（エコノミー）・intlBiz=国際線空港（ビジネス）・domestic=国内線空港・north=北駅・south=南駅・station=駅・hotel=ホテル・border=国境・free=その他の場所"
+                      },
+                      "ja": {
+                        "type": "string"
+                      },
+                      "uz": {
+                        "type": "string"
+                      },
+                      "addr": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "kind"
+                    ]
+                  }
+                ]
+              },
+              "no": {
+                "type": "string"
+              },
+              "trainType": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "enum": [
+                      "afrosiyob",
+                      "sharq",
+                      "sleeper"
+                    ]
+                  },
+                  {
+                    "type": "string",
+                    "const": ""
+                  }
+                ],
+                "description": "列車の種類の記号：afrosiyob=アフラシヨブ・sharq=シャルク・sleeper=寝台（日本語の字は受けない）"
+              },
+              "dep": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+                  },
+                  {
+                    "type": "string",
+                    "const": ""
+                  }
+                ]
+              },
+              "arr": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+                  },
+                  {
+                    "type": "string",
+                    "const": ""
+                  }
+                ]
+              },
+              "cls": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "enum": [
+                      "economy",
+                      "business",
+                      "first",
+                      "second"
+                    ]
+                  },
+                  {
+                    "type": "string",
+                    "const": ""
+                  }
+                ],
+                "description": "座席のクラスの記号：economy=エコノミー・business=ビジネス・first=1等（寝台）・second=2等（寝台）（日本語の字は受けない）"
+              },
+              "saleDate": {
+                "description": "発売日を人の決めた日に変えるとき（以後、乗車日に追随しない）",
+                "type": "string",
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+              },
+              "approvalPending": {
+                "description": "支払いの承認待ち（承認はスタッフのグループの誰でも）",
+                "type": "boolean"
+              },
+              "railBy": {
+                "description": "列車を取る手：auto＝発売の時刻に実行機が取る／hand＝人が取る（実行機は取らない）。前日に盛井様と会話で割り振る",
+                "type": "string",
+                "enum": [
+                  "auto",
+                  "hand"
+                ]
+              },
+              "railConfirmedBy": {
+                "description": "スタッフのグループで［確定］を押した人と時刻（実行機が書く）",
+                "type": "string"
+              },
+              "cancelCard": {
+                "description": "列車を取り消したとき、どのカードで払ったか（払い戻し先）。空でよいメモ",
+                "type": "string"
+              },
+              "wish2": {
+                "type": "object",
+                "properties": {
+                  "lang": {
+                    "type": "string",
+                    "enum": [
+                      "ja",
+                      "uz"
+                    ]
+                  },
+                  "text": {
+                    "type": "string"
+                  },
+                  "tr": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "lang",
+                  "text"
+                ],
+                "description": "自由記入：原文の言語・原文・訳（訳を付けないなら省く＝翻訳待ち）"
+              },
+              "seat": {
+                "type": "object",
+                "properties": {
+                  "lang": {
+                    "type": "string",
+                    "enum": [
+                      "ja",
+                      "uz"
+                    ]
+                  },
+                  "text": {
+                    "type": "string"
+                  },
+                  "tr": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "lang",
+                  "text"
+                ],
+                "description": "自由記入：原文の言語・原文・訳（訳を付けないなら省く＝翻訳待ち）"
+              },
+              "time": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+                  },
+                  {
+                    "type": "string",
+                    "const": ""
+                  }
+                ]
+              },
+              "content": {
+                "description": "送迎は内容の記号、レストランは自由記入",
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "lang": {
+                        "type": "string",
+                        "enum": [
+                          "ja",
+                          "uz"
+                        ]
+                      },
+                      "text": {
+                        "type": "string"
+                      },
+                      "tr": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "lang",
+                      "text"
+                    ],
+                    "description": "自由記入：原文の言語・原文・訳（訳を付けないなら省く＝翻訳待ち）"
+                  }
+                ]
+              },
+              "vehicle": {
+                "type": "string"
+              },
+              "trip": {
+                "type": "object",
+                "properties": {
+                  "no": {
+                    "type": "string"
+                  },
+                  "time": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+                      },
+                      {
+                        "type": "string",
+                        "const": ""
+                      }
+                    ]
+                  },
+                  "dir": {
+                    "type": "string",
+                    "enum": [
+                      "dep",
+                      "arr"
+                    ]
+                  }
+                },
+                "required": [
+                  "no",
+                  "time",
+                  "dir"
+                ]
+              },
+              "collectUsd": {
+                "type": "number",
+                "minimum": 0
+              },
+              "refundUsd": {
+                "description": "現地でドライバー・ガイドからお客様へ返す額（USD）。全額払いの後に取れなかった物の返金（要件 §2 2026-11-23）",
+                "type": "number",
+                "minimum": 0
+              },
+              "collector": {
+                "type": "string"
+              },
+              "company": {
+                "type": "string"
+              },
+              "withGuide": {
+                "type": "boolean"
+              },
+              "guideName": {
+                "type": "string"
+              },
+              "end": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                  },
+                  {
+                    "type": "string",
+                    "const": ""
+                  }
+                ]
+              },
+              "endTime": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+                  },
+                  {
+                    "type": "string",
+                    "const": ""
+                  }
+                ]
+              },
+              "guideType": {
+                "type": "string"
+              },
+              "guideLang": {
+                "type": "string",
+                "enum": [
+                  "ja",
+                  "en"
+                ]
+              },
+              "startPlace": {
+                "type": "object",
+                "properties": {
+                  "lang": {
+                    "type": "string",
+                    "enum": [
+                      "ja",
+                      "uz"
+                    ]
+                  },
+                  "text": {
+                    "type": "string"
+                  },
+                  "tr": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "lang",
+                  "text"
+                ],
+                "description": "自由記入：原文の言語・原文・訳（訳を付けないなら省く＝翻訳待ち）"
+              },
+              "sights": {
+                "type": "object",
+                "properties": {
+                  "lang": {
+                    "type": "string",
+                    "enum": [
+                      "ja",
+                      "uz"
+                    ]
+                  },
+                  "text": {
+                    "type": "string"
+                  },
+                  "tr": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "lang",
+                  "text"
+                ],
+                "description": "自由記入：原文の言語・原文・訳（訳を付けないなら省く＝翻訳待ち）"
+              },
+              "dropPlace": {
+                "type": "object",
+                "properties": {
+                  "lang": {
+                    "type": "string",
+                    "enum": [
+                      "ja",
+                      "uz"
+                    ]
+                  },
+                  "text": {
+                    "type": "string"
+                  },
+                  "tr": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "lang",
+                  "text"
+                ],
+                "description": "自由記入：原文の言語・原文・訳（訳を付けないなら省く＝翻訳待ち）"
+              },
+              "meals": {
+                "type": "string",
+                "enum": [
+                  "none",
+                  "lunch",
+                  "dinner",
+                  "both"
+                ]
+              },
+              "admissionPaid": {
+                "type": "boolean"
+              },
+              "docsSent": {
+                "type": "boolean"
+              },
+              "contacted": {
+                "type": "boolean"
+              },
+              "tourName": {
+                "type": "string"
+              },
+              "fromPlace": {
+                "type": "object",
+                "properties": {
+                  "lang": {
+                    "type": "string",
+                    "enum": [
+                      "ja",
+                      "uz"
+                    ]
+                  },
+                  "text": {
+                    "type": "string"
+                  },
+                  "tr": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "lang",
+                  "text"
+                ],
+                "description": "自由記入：原文の言語・原文・訳（訳を付けないなら省く＝翻訳待ち）"
+              },
+              "toPlace": {
+                "type": "object",
+                "properties": {
+                  "lang": {
+                    "type": "string",
+                    "enum": [
+                      "ja",
+                      "uz"
+                    ]
+                  },
+                  "text": {
+                    "type": "string"
+                  },
+                  "tr": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "lang",
+                  "text"
+                ],
+                "description": "自由記入：原文の言語・原文・訳（訳を付けないなら省く＝翻訳待ち）"
+              },
+              "detour": {
+                "type": "boolean"
+              },
+              "guide": {
+                "type": "string"
+              },
+              "localPay": {
+                "type": "boolean"
+              },
+              "timeSaidBy": {
+                "description": "送迎の時刻を盛井様・スタッフの言葉で決めたとき、その人（例 盛井様）。付けると人が直した時刻になり、以後 AI の案で上書きされない。AI が自分で出した案には付けない。time と一緒に書く",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 30
+              }
+            },
+            "additionalProperties": false
+          },
+          "arrangements": {
+            "description": "新しい手配をまとめて書く（id を書かない・案件の手配を 1 回で＝表を読むのも書くのも 1 回）。1 つでも書けない手配があれば何も書かない。直すのは arrangement と rev で 1 つずつ",
+            "minItems": 1,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "description": "手配の番号。無ければ新規",
+                  "type": "string"
+                },
+                "caseId": {
+                  "description": "新しい手配の案件番号",
+                  "type": "string"
+                },
+                "kind": {
+                  "description": "新しい手配の種類",
+                  "type": "string",
+                  "enum": [
+                    "hotel",
+                    "train",
+                    "air",
+                    "transfer",
+                    "guide",
+                    "optional",
+                    "restaurant"
+                  ]
+                },
+                "planId": {
+                  "description": "手配の予定の番号（PL-…）。新しい手配で省けば予定も作る",
+                  "type": "string"
+                },
+                "status": {
+                  "type": "string",
+                  "enum": [
+                    "none",
+                    "asked",
+                    "wt",
+                    "ok",
+                    "cancelled"
+                  ]
+                },
+                "staff": {
+                  "type": "string"
+                },
+                "pax": {
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "date": {
+                  "type": "string",
+                  "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                },
+                "city": {
+                  "type": "string"
+                },
+                "partner": {
+                  "type": "string"
+                },
+                "requestedOn": {
+                  "description": "依頼した日（状況を「依頼中」にして省けば今日）（YYYY-MM-DD・空で戻す。'today'＝会社の時間（タシケント）の今日を道具が入れる（機体の日付を書かない）。会社の今日より先の日は断る）",
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                    },
+                    {
+                      "type": "string",
+                      "const": "today"
+                    },
+                    {
+                      "type": "string",
+                      "const": ""
+                    }
+                  ]
+                },
+                "answeredOn": {
+                  "description": "返事が来た日（YYYY-MM-DD・空で戻す。'today'＝会社の時間（タシケント）の今日を道具が入れる（機体の日付を書かない）。会社の今日より先の日は断る）",
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                    },
+                    {
+                      "type": "string",
+                      "const": "today"
+                    },
+                    {
+                      "type": "string",
+                      "const": ""
+                    }
+                  ]
+                },
+                "special": {
+                  "type": "object",
+                  "properties": {
+                    "lang": {
+                      "type": "string",
+                      "enum": [
+                        "ja",
+                        "uz"
+                      ]
+                    },
+                    "text": {
+                      "type": "string"
+                    },
+                    "tr": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "lang",
+                    "text"
+                  ],
+                  "description": "自由記入：原文の言語・原文・訳（訳を付けないなら省く＝翻訳待ち）"
+                },
+                "memo": {
+                  "type": "object",
+                  "properties": {
+                    "lang": {
+                      "type": "string",
+                      "enum": [
+                        "ja",
+                        "uz"
+                      ]
+                    },
+                    "text": {
+                      "type": "string"
+                    },
+                    "tr": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "lang",
+                    "text"
+                  ],
+                  "description": "自由記入：原文の言語・原文・訳（訳を付けないなら省く＝翻訳待ち）"
+                },
+                "out": {
+                  "type": "string",
+                  "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                },
+                "addr": {
+                  "type": "string"
+                },
+                "room": {
+                  "type": "string"
+                },
+                "rooms": {
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "checkIn": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+                    },
+                    {
+                      "type": "string",
+                      "const": ""
+                    }
+                  ]
+                },
+                "checkOut": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+                    },
+                    {
+                      "type": "string",
+                      "const": ""
+                    }
+                  ]
+                },
+                "breakfastBox": {
+                  "type": "boolean"
+                },
+                "self": {
+                  "type": "boolean"
+                },
+                "ref": {
+                  "type": "string"
+                },
+                "from": {
+                  "description": "列車・国内線は都市、送迎は場所 {kind, ja, uz, addr}",
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "enum": [
+                            "intlEco",
+                            "intlBiz",
+                            "domestic",
+                            "north",
+                            "south",
+                            "station",
+                            "hotel",
+                            "border",
+                            "free"
+                          ],
+                          "description": "場所の種類：intlEco=国際線空港（エコノミー）・intlBiz=国際線空港（ビジネス）・domestic=国内線空港・north=北駅・south=南駅・station=駅・hotel=ホテル・border=国境・free=その他の場所"
+                        },
+                        "ja": {
+                          "type": "string"
+                        },
+                        "uz": {
+                          "type": "string"
+                        },
+                        "addr": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "kind"
+                      ]
+                    }
+                  ]
+                },
+                "to": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "enum": [
+                            "intlEco",
+                            "intlBiz",
+                            "domestic",
+                            "north",
+                            "south",
+                            "station",
+                            "hotel",
+                            "border",
+                            "free"
+                          ],
+                          "description": "場所の種類：intlEco=国際線空港（エコノミー）・intlBiz=国際線空港（ビジネス）・domestic=国内線空港・north=北駅・south=南駅・station=駅・hotel=ホテル・border=国境・free=その他の場所"
+                        },
+                        "ja": {
+                          "type": "string"
+                        },
+                        "uz": {
+                          "type": "string"
+                        },
+                        "addr": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "kind"
+                      ]
+                    }
+                  ]
+                },
+                "no": {
+                  "type": "string"
+                },
+                "trainType": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "afrosiyob",
+                        "sharq",
+                        "sleeper"
+                      ]
+                    },
+                    {
+                      "type": "string",
+                      "const": ""
+                    }
+                  ],
+                  "description": "列車の種類の記号：afrosiyob=アフラシヨブ・sharq=シャルク・sleeper=寝台（日本語の字は受けない）"
+                },
+                "dep": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+                    },
+                    {
+                      "type": "string",
+                      "const": ""
+                    }
+                  ]
+                },
+                "arr": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+                    },
+                    {
+                      "type": "string",
+                      "const": ""
+                    }
+                  ]
+                },
+                "cls": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "economy",
+                        "business",
+                        "first",
+                        "second"
+                      ]
+                    },
+                    {
+                      "type": "string",
+                      "const": ""
+                    }
+                  ],
+                  "description": "座席のクラスの記号：economy=エコノミー・business=ビジネス・first=1等（寝台）・second=2等（寝台）（日本語の字は受けない）"
+                },
+                "saleDate": {
+                  "description": "発売日を人の決めた日に変えるとき（以後、乗車日に追随しない）",
+                  "type": "string",
+                  "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                },
+                "approvalPending": {
+                  "description": "支払いの承認待ち（承認はスタッフのグループの誰でも）",
+                  "type": "boolean"
+                },
+                "railBy": {
+                  "description": "列車を取る手：auto＝発売の時刻に実行機が取る／hand＝人が取る（実行機は取らない）。前日に盛井様と会話で割り振る",
+                  "type": "string",
+                  "enum": [
+                    "auto",
+                    "hand"
+                  ]
+                },
+                "railConfirmedBy": {
+                  "description": "スタッフのグループで［確定］を押した人と時刻（実行機が書く）",
+                  "type": "string"
+                },
+                "cancelCard": {
+                  "description": "列車を取り消したとき、どのカードで払ったか（払い戻し先）。空でよいメモ",
+                  "type": "string"
+                },
+                "wish2": {
+                  "type": "object",
+                  "properties": {
+                    "lang": {
+                      "type": "string",
+                      "enum": [
+                        "ja",
+                        "uz"
+                      ]
+                    },
+                    "text": {
+                      "type": "string"
+                    },
+                    "tr": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "lang",
+                    "text"
+                  ],
+                  "description": "自由記入：原文の言語・原文・訳（訳を付けないなら省く＝翻訳待ち）"
+                },
+                "seat": {
+                  "type": "object",
+                  "properties": {
+                    "lang": {
+                      "type": "string",
+                      "enum": [
+                        "ja",
+                        "uz"
+                      ]
+                    },
+                    "text": {
+                      "type": "string"
+                    },
+                    "tr": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "lang",
+                    "text"
+                  ],
+                  "description": "自由記入：原文の言語・原文・訳（訳を付けないなら省く＝翻訳待ち）"
+                },
+                "time": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+                    },
+                    {
+                      "type": "string",
+                      "const": ""
+                    }
+                  ]
+                },
+                "content": {
+                  "description": "送迎は内容の記号、レストランは自由記入",
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "lang": {
+                          "type": "string",
+                          "enum": [
+                            "ja",
+                            "uz"
+                          ]
+                        },
+                        "text": {
+                          "type": "string"
+                        },
+                        "tr": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "lang",
+                        "text"
+                      ],
+                      "description": "自由記入：原文の言語・原文・訳（訳を付けないなら省く＝翻訳待ち）"
+                    }
+                  ]
+                },
+                "vehicle": {
+                  "type": "string"
+                },
+                "trip": {
+                  "type": "object",
+                  "properties": {
+                    "no": {
+                      "type": "string"
+                    },
+                    "time": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+                        },
+                        {
+                          "type": "string",
+                          "const": ""
+                        }
+                      ]
+                    },
+                    "dir": {
+                      "type": "string",
+                      "enum": [
+                        "dep",
+                        "arr"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "no",
+                    "time",
+                    "dir"
+                  ]
+                },
+                "collectUsd": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "refundUsd": {
+                  "description": "現地でドライバー・ガイドからお客様へ返す額（USD）。全額払いの後に取れなかった物の返金（要件 §2 2026-11-23）",
+                  "type": "number",
+                  "minimum": 0
+                },
+                "collector": {
+                  "type": "string"
+                },
+                "company": {
+                  "type": "string"
+                },
+                "withGuide": {
+                  "type": "boolean"
+                },
+                "guideName": {
+                  "type": "string"
+                },
+                "end": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                    },
+                    {
+                      "type": "string",
+                      "const": ""
+                    }
+                  ]
+                },
+                "endTime": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+                    },
+                    {
+                      "type": "string",
+                      "const": ""
+                    }
+                  ]
+                },
+                "guideType": {
+                  "type": "string"
+                },
+                "guideLang": {
+                  "type": "string",
+                  "enum": [
+                    "ja",
+                    "en"
+                  ]
+                },
+                "startPlace": {
+                  "type": "object",
+                  "properties": {
+                    "lang": {
+                      "type": "string",
+                      "enum": [
+                        "ja",
+                        "uz"
+                      ]
+                    },
+                    "text": {
+                      "type": "string"
+                    },
+                    "tr": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "lang",
+                    "text"
+                  ],
+                  "description": "自由記入：原文の言語・原文・訳（訳を付けないなら省く＝翻訳待ち）"
+                },
+                "sights": {
+                  "type": "object",
+                  "properties": {
+                    "lang": {
+                      "type": "string",
+                      "enum": [
+                        "ja",
+                        "uz"
+                      ]
+                    },
+                    "text": {
+                      "type": "string"
+                    },
+                    "tr": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "lang",
+                    "text"
+                  ],
+                  "description": "自由記入：原文の言語・原文・訳（訳を付けないなら省く＝翻訳待ち）"
+                },
+                "dropPlace": {
+                  "type": "object",
+                  "properties": {
+                    "lang": {
+                      "type": "string",
+                      "enum": [
+                        "ja",
+                        "uz"
+                      ]
+                    },
+                    "text": {
+                      "type": "string"
+                    },
+                    "tr": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "lang",
+                    "text"
+                  ],
+                  "description": "自由記入：原文の言語・原文・訳（訳を付けないなら省く＝翻訳待ち）"
+                },
+                "meals": {
+                  "type": "string",
+                  "enum": [
+                    "none",
+                    "lunch",
+                    "dinner",
+                    "both"
+                  ]
+                },
+                "admissionPaid": {
+                  "type": "boolean"
+                },
+                "docsSent": {
+                  "type": "boolean"
+                },
+                "contacted": {
+                  "type": "boolean"
+                },
+                "tourName": {
+                  "type": "string"
+                },
+                "fromPlace": {
+                  "type": "object",
+                  "properties": {
+                    "lang": {
+                      "type": "string",
+                      "enum": [
+                        "ja",
+                        "uz"
+                      ]
+                    },
+                    "text": {
+                      "type": "string"
+                    },
+                    "tr": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "lang",
+                    "text"
+                  ],
+                  "description": "自由記入：原文の言語・原文・訳（訳を付けないなら省く＝翻訳待ち）"
+                },
+                "toPlace": {
+                  "type": "object",
+                  "properties": {
+                    "lang": {
+                      "type": "string",
+                      "enum": [
+                        "ja",
+                        "uz"
+                      ]
+                    },
+                    "text": {
+                      "type": "string"
+                    },
+                    "tr": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "lang",
+                    "text"
+                  ],
+                  "description": "自由記入：原文の言語・原文・訳（訳を付けないなら省く＝翻訳待ち）"
+                },
+                "detour": {
+                  "type": "boolean"
+                },
+                "guide": {
+                  "type": "string"
+                },
+                "localPay": {
+                  "type": "boolean"
+                },
+                "timeSaidBy": {
+                  "description": "送迎の時刻を盛井様・スタッフの言葉で決めたとき、その人（例 盛井様）。付けると人が直した時刻になり、以後 AI の案で上書きされない。AI が自分で出した案には付けない。time と一緒に書く",
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 30
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "rev": {
+            "description": "既にある手配を直すときは読んだときの rev",
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          }
+        },
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      }
+    },
+    {
+      "name": "list_arrangements",
+      "description": "手配の一覧（原価を含めない）",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "hotel",
+              "train",
+              "air",
+              "transfer",
+              "guide",
+              "optional",
+              "restaurant"
+            ]
+          },
+          "caseId": {
+            "type": "string"
+          },
+          "from": {
+            "description": "日付がこの日から（YYYY-MM-DD。'today'＝会社の時間（タシケント）の今日を道具が入れる（機体の日付を書かない））",
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+              },
+              {
+                "type": "string",
+                "const": "today"
+              }
+            ]
+          },
+          "to": {
+            "description": "日付がこの日まで（YYYY-MM-DD。'today'＝会社の時間（タシケント）の今日を道具が入れる（機体の日付を書かない））",
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+              },
+              {
+                "type": "string",
+                "const": "today"
+              }
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "none",
+              "asked",
+              "wt",
+              "ok",
+              "cancelled"
+            ]
+          }
+        },
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      }
+    },
+    {
+      "name": "get_case_profit",
+      "description": "案件の原価の合計と利益（請求の合計 − 原価の合計。原価のブックの手配の原価＋手で足した料金・管理画面と同じ計算）。原価が未入力の手配（missing）があれば estimate＝見込み。通貨の違う原価があれば利益は null。盛井様・幹部への答えにだけ使い、スタッフ向けの文・Telegram・お客様への下書きに出さない",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "caseId": {
+            "type": "string",
+            "minLength": 1,
+            "description": "案件番号（T-YYMM-NN）"
+          }
+        },
+        "required": [
+          "caseId"
+        ],
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      }
+    },
+    {
+      "name": "get_quote_profit",
+      "description": "見積もりの段（案件の手配がまだ無い）の原価と利益。calculate_quote と同じ入力で、組んだツアー（custom）の仕入れの合計・売値・利益を costed に返す（costed[].manual＝その項目に数えた手で足した料金の額。qty を掛けた額で costUsd に含む）。周遊ツアー・単品・料金表の値の列車は料金表の売値で、見積もりの段の原価が無い＝uncosted に挙げ、profitUsd は null（推さない。案件にして手配の原価が入ると get_case_profit で出る）。盛井様・幹部への答えにだけ使う",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "caseId": {
+            "description": "案件の番号。日付・人数・ツアー（周遊ツアーのとき）・カード払いを案件から取る",
+            "type": "string",
+            "minLength": 1
+          },
+          "date": {
+            "description": "出発日（案件が無いとき必須）。適用年度とキャンセル料の日数を決める",
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "pax": {
+            "description": "人数（案件が無いとき必須）",
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
+          "children": {
+            "description": "うち子どもの数（出発の日に 10 歳未満＝列車の子ども料金の年齢。子ども料金は列車だけにかかる）",
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "seatless": {
+            "description": "children のうち親と同じ席で列車の切符を取らない子ども（5 歳以下）。列車の代金を数えない",
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "items": {
+            "description": "明細の案。ことばは料金表の日本語かウズベク語。省くと案件のツアーから組む",
+            "type": "array",
+            "items": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "const": "pack"
+                    },
+                    "tour": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "ツアー名。お客様がホームページのフォームに書いた名のままでよい（「ツアー」の別名から冊の名に直す）"
+                    },
+                    "plan": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "hotel": {
+                      "type": "string",
+                      "description": "ホテルのランク（料金表の字）。料金表のランクが空のツアー（タシケント発_フェルガナ一泊二日 など）は空の字"
+                    },
+                    "singles": {
+                      "description": "一人部屋に泊まる人の数（例 3 名＝ツイン 1 部屋＋シングル 1 部屋なら 1）。一人部屋追加代金 × この数を別の行に足す。省くと一人部屋追加代金（お一人様）を選べる追加（options）に出す",
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "tour",
+                    "plan",
+                    "hotel"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "const": "transfer"
+                    },
+                    "city": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "section": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "vehicle": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "qty": {
+                      "type": "integer",
+                      "exclusiveMinimum": 0,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "city",
+                    "section",
+                    "vehicle"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "const": "hotel"
+                    },
+                    "city": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "rank": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "room": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "nights": {
+                      "type": "integer",
+                      "exclusiveMinimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "rooms": {
+                      "type": "integer",
+                      "exclusiveMinimum": 0,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "city",
+                    "rank",
+                    "room",
+                    "nights"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "const": "guide"
+                    },
+                    "guide": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "lang": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "days": {
+                      "type": "number",
+                      "exclusiveMinimum": 0
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "guide",
+                    "lang",
+                    "days"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "const": "train"
+                    },
+                    "leg": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "train": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "seat": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "leg",
+                    "train",
+                    "seat"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "const": "entry"
+                    },
+                    "facility": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "facility"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "const": "optional"
+                    },
+                    "tour": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "stay": {
+                      "description": "宿泊を伴うオプショナルツアーなら true・日帰りなら false（2027 年からのキャンセル料の段階が違う。改訂を当てる案件で無いと要確認）",
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "tour"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "const": "custom"
+                    },
+                    "label": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "plan": {
+                      "description": "利益のプラン＝料金の決め方 profit.byPlan の名前（例 各都市ガイド（ホテル4都市以上）・スルーガイド（ホテル3都市まで）・ガイドなし・ホテル付き）。行程のガイドとホテルの有無・ホテルに泊まる都市の数で選ぶ。表が在るのに渡さないと要確認（オプショナルツアーは要らない）",
+                      "type": "string"
+                    },
+                    "optional": {
+                      "description": "オプショナルツアーを仕入れから組んだとき true（キャンセル料をオプショナルツアーの段階 cancel.optional で出す）",
+                      "type": "boolean"
+                    },
+                    "stay": {
+                      "description": "宿泊を伴うオプショナルツアーなら true・日帰りなら false（2027 年からのキャンセル料の段階が違う。改訂を当てる案件で無いと要確認）",
+                      "type": "boolean"
+                    },
+                    "parts": {
+                      "minItems": 1,
+                      "type": "array",
+                      "items": {
+                        "anyOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "category": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "item": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "qty": {
+                                "type": "number",
+                                "exclusiveMinimum": 0
+                              }
+                            },
+                            "required": [
+                              "category",
+                              "item"
+                            ]
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "manual": {
+                                "type": "string",
+                                "minLength": 1,
+                                "description": "この案件の「手で足した料金」の番号（m1 など）か項目。手配先に聞いた一回きりの額（料金表に無い区間の専用車など）を盛井様が管理画面の原価で足したもの。caseId が要る"
+                              },
+                              "qty": {
+                                "type": "number",
+                                "exclusiveMinimum": 0
+                              }
+                            },
+                            "required": [
+                              "manual"
+                            ]
+                          }
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "label",
+                    "parts"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "const": "air"
+                    },
+                    "leg": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "fareUsd": {
+                      "type": "number",
+                      "exclusiveMinimum": 0
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "leg",
+                    "fareUsd"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "const": "corp"
+                    },
+                    "partner": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "取引先の顧客番号（料金表の分類 corp の列1）"
+                    },
+                    "item": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "料金表の取引先の行の項目（日本語かウズベク語）"
+                    },
+                    "qty": {
+                      "description": "人数に掛ける数（泊数・日数など）",
+                      "type": "number",
+                      "exclusiveMinimum": 0
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "partner",
+                    "item"
+                  ]
+                }
+              ]
+            }
+          },
+          "purpose": {
+            "description": "quote（既定）＝お客様に出す見積もり：出発の年度の仕入れが無ければ前の年度で計算せず要確認で返す／bill＝請求・手配の額（送った見積もりが無いときだけ）：前の年度の仕入れで計算して notes に残す",
+            "type": "string",
+            "enum": [
+              "quote",
+              "bill"
+            ]
+          }
+        },
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      }
+    },
+    {
+      "name": "upsert_invoice",
+      "description": "請求と明細を書く。入金済みの印は人だけがつける。入金確認の下書きを done にするのは pending の後で、作った下書きの id を添えたときだけ",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "invoice": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "description": "請求の番号。無ければ新規（INV-…）",
+                "type": "string"
+              },
+              "caseId": {
+                "description": "新しい請求の案件番号",
+                "type": "string"
+              },
+              "kind": {
+                "description": "全額・申込金10%・20%・残金・現地払い・カード・追加・法人",
+                "type": "string",
+                "enum": [
+                  "full",
+                  "dep10",
+                  "dep20",
+                  "balance",
+                  "local",
+                  "card",
+                  "extra",
+                  "corp"
+                ]
+              },
+              "plannedDate": {
+                "description": "請求の予定日（YYYY-MM-DD。'today'＝会社の時間（タシケント）の今日を道具が入れる（機体の日付を書かない））",
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                  },
+                  {
+                    "type": "string",
+                    "const": "today"
+                  }
+                ]
+              },
+              "sent": {
+                "description": "請求書を送った日（YYYY-MM-DD・空で戻す。'today'＝会社の時間（タシケント）の今日を道具が入れる（機体の日付を書かない）。会社の今日より先の日は断る）",
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                  },
+                  {
+                    "type": "string",
+                    "const": "today"
+                  },
+                  {
+                    "type": "string",
+                    "const": ""
+                  }
+                ]
+              },
+              "due": {
+                "description": "期日（YYYY-MM-DD。'today'＝会社の時間（タシケント）の今日を道具が入れる（機体の日付を書かない））。送った日（sent）を書くときに省けば、期日が空の請求は道具が送った日＋設定 deadlines.payDays を入れる（現地払いは初日）",
+                "anyOf": [
+                  {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                      },
+                      {
+                        "type": "string",
+                        "const": "today"
+                      }
+                    ]
+                  },
+                  {
+                    "type": "string",
+                    "const": ""
+                  }
+                ]
+              },
+              "usd": {
+                "description": "請求額（USD）。明細（lines）があれば省く＝道具が決まりで入れる（申込金＝明細の合計×割合と端数・残金＝明細の合計−申込金の請求＝残金の明細はツアー代金で、申込金の行は入れない・ほか＝明細の合計）。決まりと違う額を書くと、その額で書いて amountCheck と toConfirm（【確認】に写す文）を返す",
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "rate": {
+                "description": "為替（円／USD）。人が言った数字・calculate_quote の yen.rate はそのまま渡す。同じ日の請求は同じレートを使う。書いた日がレートを決めた日（rateOn）になる",
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "tts": {
+                "description": "rate が TTS のとき true（人が「TTS」と言った・みずほで読んだ）。道具が上乗せ（fx.markup）を足して書く",
+                "type": "boolean"
+              },
+              "jpy": {
+                "description": "請求の円（列車の円の固定額の行があれば、それを足した合計＝請求書の最後の合計金額）。rate と usd があれば省く＝道具が決まりで出し、列車の円の行も足す",
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "collector": {
+                "description": "現地で受け取る人（現地払いで空なら、スルーガイドはガイド・ほかはドライバー）。現地払いの受け取る日（due）は空なら道具が初日（出発日）を入れる",
+                "type": "string"
+              },
+              "billTo": {
+                "description": "請求書・領収書の宛名（空なら案件のお客様名）。団体で 1 人ずつ払う・名義ごとの領収書のとき",
+                "type": "string"
+              },
+              "draft": {
+                "description": "入金確認の下書きを作ったら done（pending のときだけ）",
+                "type": "string",
+                "const": "done"
+              },
+              "draftRef": {
+                "description": "作った下書きの id（Gmail の下書き）。done にするときは必ず",
+                "type": "string"
+              }
+            },
+            "additionalProperties": false,
+            "description": "入金の印（paid・paidBy）と請求の取り消し（cancelledOn）は人だけがつけるのでここには無い"
+          },
+          "rev": {
+            "description": "既にある請求を直すときは読んだときの rev",
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "lines": {
+            "description": "請求書の明細。順番（seq）で行を直す・足す。減らすことはできない。新しい請求（全額・申込金・カード・法人）でlines も usd も省くと、送った見積もりの版の売値の明細と額で作る（料金表で積み直さない）",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "seq": {
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "date": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                    },
+                    {
+                      "type": "string",
+                      "const": ""
+                    }
+                  ]
+                },
+                "label": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "plan": {
+                  "type": "string",
+                  "description": "ツアーの行のプランの欄（ことば。案件の記号 city・through を書いたら道具が設定 document.invoiceWords で直す）"
+                },
+                "hotel": {
+                  "type": "string",
+                  "description": "ホテルランクの欄（ことば。記号 bb・star3 を書いたら道具が直す）。ツアーの行は案件の hotelPlan＝頼みの種類だけ（空なら道具が入れる・違う種類は断る。お客様が変えたら先に upsert_case）"
+                },
+                "unitUsd": {
+                  "type": "number"
+                },
+                "qty": {
+                  "type": "number"
+                },
+                "amountUsd": {
+                  "type": "number"
+                },
+                "unitJpy": {
+                  "description": "円の固定額の行（列車）の単価。この行は unitUsd・amountUsd を 0 に、label＝区間・plan＝クラスの記号（economy・business・first・second）・hotel＝列車の種類の記号（afrosiyob・sharq・sleeper）＝手配の cls・trainType のまま（書類のことばは設定 document.invoiceTrainWords）",
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "amountJpy": {
+                  "description": "円の固定額の行の金額（unitJpy × qty）",
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "seq",
+                "date",
+                "label",
+                "plan",
+                "hotel",
+                "unitUsd",
+                "qty",
+                "amountUsd"
+              ]
+            }
+          },
+          "quoteChoice": {
+            "description": "送った見積もりに売値を並べていた（人数・ホテルの違い）とき、お客様が選んだ違いの名前（見積もりの並べた名前のまま）",
+            "type": "string"
+          }
+        },
+        "required": [
+          "invoice"
+        ],
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      }
+    },
+    {
+      "name": "list_invoices",
+      "description": "請求の一覧（状況と明細つき）",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "caseId": {
+            "type": "string"
+          },
+          "state": {
+            "description": "delayed 請求の遅れ／late 入金期限超過／planned 予定／sent 送付済み／paid 入金済み／pendingDraft 入金確認の下書き待ち",
+            "type": "string",
+            "enum": [
+              "delayed",
+              "late",
+              "planned",
+              "sent",
+              "paid",
+              "cancelled",
+              "pendingDraft"
+            ]
+          }
+        },
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      }
+    },
+    {
+      "name": "get_settings",
+      "description": "設定・一覧・ツアー・料金の決め方・手配先・スタッフ・料金表をシートから読む（値はコードに持たない）",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "what": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "deadlines",
+                  "timing",
+                  "company",
+                  "rail",
+                  "document",
+                  "billing",
+                  "mail",
+                  "templates",
+                  "lists",
+                  "tours",
+                  "tourDays",
+                  "pricingRules",
+                  "partners",
+                  "staff",
+                  "prices",
+                  "buyItems",
+                  "ledger"
+                ]
+              },
+              {
+                "minItems": 1,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "deadlines",
+                    "timing",
+                    "company",
+                    "rail",
+                    "document",
+                    "billing",
+                    "mail",
+                    "templates",
+                    "lists",
+                    "tours",
+                    "tourDays",
+                    "pricingRules",
+                    "partners",
+                    "staff",
+                    "prices",
+                    "buyItems",
+                    "ledger"
+                  ]
+                }
+              }
+            ],
+            "description": "いくつか要るときは配列で 1 回に（例 [\"tourDays\",\"buyItems\",\"rail\"]＝答えは名前ごとの値。表を読むのは 1 回）。配列の答えは 30,000 字まで＝超えた名前は notRead に返る（要る物だけ 1 つずつ読む）。deadlines 至急手配の日数・発売日／timing 時刻の決まり／company 会社の連絡先／rail 列車の発売の時刻・都市→駅のコード・区間ごとの決まった便 standardTrains（fare＝その便を数える仕入れの項目＝calculate_quote の 列車 の item にそのまま書く）／document 書類の文／billing 請求・入金係の値（アンケートの URL surveyUrl・お礼とアンケートの文 surveyMail＝空なら無い）／mail 盛井様の Gmail のアドレスと用途（list_gmail_accounts と突き合わせる）／templates Excel のひな型の id／lists 一覧／tours ツアー（aliases＝ホームページのフォームの名など別名）／tourDays ツアーのガイドの種類ごとの行程のひな型（日目ごと）／pricingRules 料金の決め方／partners 手配先／staff スタッフ／prices 販売の料金表／buyItems 仕入れの項目の名前（組んだツアーの calculate_quote の parts に書く名前。金額は返さない）／ledger 決まりの帳面（料金の決め方と設定の、問いのある行。未決が先・問い・推した答え・値・決めた日・rev。未決の行程の行は choices＝選び肢の値（set_rule の value にそのまま渡す字・推した答えが先）。答えは set_rule）"
+          },
+          "tourKeys": {
+            "description": "tourDays をこのツアーの日だけにする（tours の名前か別名。全部で 51 日・約 2 万字＝答えが長すぎて画面に入らない）",
+            "minItems": 1,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        },
+        "required": [
+          "what"
+        ],
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      }
+    },
+    {
+      "name": "calculate_quote",
+      "description": "見積もりの明細と合計（USD・円）を出す。料金表・料金の決め方・仕入れの料金表から計算し、表に無いものは作らず pending（要確認）で返す。返すのは販売の値だけ（仕入れの内訳は出さない）。pending が残っていれば書類を作らず担当者に確かめる。支払い方①②は申込金と残金（deposit）も返す＝請求の金額はこの値を使い暗算しない。notes は書類を止めないが盛井様に伝えること。basis は周遊ツアーの 1 人分の元（料金表の年度 year・人数の列 column・列の値 baseUsd・決まり pack.manyPax で引いた額 manyPax）＝額の説明はこれをそのまま書く（元の値・年度・引いた額を推して書かない）。manual は組んだツアーに数えた手で足した料金の番号（どの項目に入ったか）＝「入れた」と言うときはこの数と、頼みで聞いた項目の名で言う。lines の額は売値（仕入れ＋利益）で、手で足した料金の額ではない（手で足した料金だけで撃って出た額を手で足した額と書かない）。手で足した額は盛井様・幹部にだけ get_quote_profit の costed[].manual で答える",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "caseId": {
+            "description": "案件の番号。日付・人数・ツアー（周遊ツアーのとき）・カード払いを案件から取る",
+            "type": "string",
+            "minLength": 1
+          },
+          "date": {
+            "description": "出発日（案件が無いとき必須）。適用年度とキャンセル料の日数を決める",
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "pax": {
+            "description": "人数（案件が無いとき必須）",
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
+          "children": {
+            "description": "うち子どもの数（出発の日に 10 歳未満＝列車の子ども料金の年齢。子ども料金は列車だけにかかる）",
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "seatless": {
+            "description": "children のうち親と同じ席で列車の切符を取らない子ども（5 歳以下）。列車の代金を数えない",
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "items": {
+            "description": "明細の案。ことばは料金表の日本語かウズベク語。省くと案件のツアーから組む",
+            "type": "array",
+            "items": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "const": "pack"
+                    },
+                    "tour": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "ツアー名。お客様がホームページのフォームに書いた名のままでよい（「ツアー」の別名から冊の名に直す）"
+                    },
+                    "plan": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "hotel": {
+                      "type": "string",
+                      "description": "ホテルのランク（料金表の字）。料金表のランクが空のツアー（タシケント発_フェルガナ一泊二日 など）は空の字"
+                    },
+                    "singles": {
+                      "description": "一人部屋に泊まる人の数（例 3 名＝ツイン 1 部屋＋シングル 1 部屋なら 1）。一人部屋追加代金 × この数を別の行に足す。省くと一人部屋追加代金（お一人様）を選べる追加（options）に出す",
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "tour",
+                    "plan",
+                    "hotel"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "const": "transfer"
+                    },
+                    "city": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "section": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "vehicle": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "qty": {
+                      "type": "integer",
+                      "exclusiveMinimum": 0,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "city",
+                    "section",
+                    "vehicle"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "const": "hotel"
+                    },
+                    "city": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "rank": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "room": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "nights": {
+                      "type": "integer",
+                      "exclusiveMinimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "rooms": {
+                      "type": "integer",
+                      "exclusiveMinimum": 0,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "city",
+                    "rank",
+                    "room",
+                    "nights"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "const": "guide"
+                    },
+                    "guide": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "lang": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "days": {
+                      "type": "number",
+                      "exclusiveMinimum": 0
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "guide",
+                    "lang",
+                    "days"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "const": "train"
+                    },
+                    "leg": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "train": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "seat": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "leg",
+                    "train",
+                    "seat"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "const": "entry"
+                    },
+                    "facility": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "facility"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "const": "optional"
+                    },
+                    "tour": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "stay": {
+                      "description": "宿泊を伴うオプショナルツアーなら true・日帰りなら false（2027 年からのキャンセル料の段階が違う。改訂を当てる案件で無いと要確認）",
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "tour"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "const": "custom"
+                    },
+                    "label": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "plan": {
+                      "description": "利益のプラン＝料金の決め方 profit.byPlan の名前（例 各都市ガイド（ホテル4都市以上）・スルーガイド（ホテル3都市まで）・ガイドなし・ホテル付き）。行程のガイドとホテルの有無・ホテルに泊まる都市の数で選ぶ。表が在るのに渡さないと要確認（オプショナルツアーは要らない）",
+                      "type": "string"
+                    },
+                    "optional": {
+                      "description": "オプショナルツアーを仕入れから組んだとき true（キャンセル料をオプショナルツアーの段階 cancel.optional で出す）",
+                      "type": "boolean"
+                    },
+                    "stay": {
+                      "description": "宿泊を伴うオプショナルツアーなら true・日帰りなら false（2027 年からのキャンセル料の段階が違う。改訂を当てる案件で無いと要確認）",
+                      "type": "boolean"
+                    },
+                    "parts": {
+                      "minItems": 1,
+                      "type": "array",
+                      "items": {
+                        "anyOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "category": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "item": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "qty": {
+                                "type": "number",
+                                "exclusiveMinimum": 0
+                              }
+                            },
+                            "required": [
+                              "category",
+                              "item"
+                            ]
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "manual": {
+                                "type": "string",
+                                "minLength": 1,
+                                "description": "この案件の「手で足した料金」の番号（m1 など）か項目。手配先に聞いた一回きりの額（料金表に無い区間の専用車など）を盛井様が管理画面の原価で足したもの。caseId が要る"
+                              },
+                              "qty": {
+                                "type": "number",
+                                "exclusiveMinimum": 0
+                              }
+                            },
+                            "required": [
+                              "manual"
+                            ]
+                          }
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "label",
+                    "parts"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "const": "air"
+                    },
+                    "leg": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "fareUsd": {
+                      "type": "number",
+                      "exclusiveMinimum": 0
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "leg",
+                    "fareUsd"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "const": "corp"
+                    },
+                    "partner": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "取引先の顧客番号（料金表の分類 corp の列1）"
+                    },
+                    "item": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "料金表の取引先の行の項目（日本語かウズベク語）"
+                    },
+                    "qty": {
+                      "description": "人数に掛ける数（泊数・日数など）",
+                      "type": "number",
+                      "exclusiveMinimum": 0
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "partner",
+                    "item"
+                  ]
+                }
+              ]
+            }
+          },
+          "options": {
+            "description": "お客様に選んでもらう追加（合計に入れない）",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "label": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "item": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "const": "pack"
+                        },
+                        "tour": {
+                          "type": "string",
+                          "minLength": 1,
+                          "description": "ツアー名。お客様がホームページのフォームに書いた名のままでよい（「ツアー」の別名から冊の名に直す）"
+                        },
+                        "plan": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "hotel": {
+                          "type": "string",
+                          "description": "ホテルのランク（料金表の字）。料金表のランクが空のツアー（タシケント発_フェルガナ一泊二日 など）は空の字"
+                        },
+                        "singles": {
+                          "description": "一人部屋に泊まる人の数（例 3 名＝ツイン 1 部屋＋シングル 1 部屋なら 1）。一人部屋追加代金 × この数を別の行に足す。省くと一人部屋追加代金（お一人様）を選べる追加（options）に出す",
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "tour",
+                        "plan",
+                        "hotel"
+                      ]
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "const": "transfer"
+                        },
+                        "city": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "section": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "vehicle": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "qty": {
+                          "type": "integer",
+                          "exclusiveMinimum": 0,
+                          "maximum": 9007199254740991
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "city",
+                        "section",
+                        "vehicle"
+                      ]
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "const": "hotel"
+                        },
+                        "city": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "rank": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "room": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "nights": {
+                          "type": "integer",
+                          "exclusiveMinimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "rooms": {
+                          "type": "integer",
+                          "exclusiveMinimum": 0,
+                          "maximum": 9007199254740991
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "city",
+                        "rank",
+                        "room",
+                        "nights"
+                      ]
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "const": "guide"
+                        },
+                        "guide": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "lang": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "days": {
+                          "type": "number",
+                          "exclusiveMinimum": 0
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "guide",
+                        "lang",
+                        "days"
+                      ]
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "const": "train"
+                        },
+                        "leg": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "train": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "seat": {
+                          "type": "string",
+                          "minLength": 1
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "leg",
+                        "train",
+                        "seat"
+                      ]
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "const": "entry"
+                        },
+                        "facility": {
+                          "type": "string",
+                          "minLength": 1
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "facility"
+                      ]
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "const": "optional"
+                        },
+                        "tour": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "stay": {
+                          "description": "宿泊を伴うオプショナルツアーなら true・日帰りなら false（2027 年からのキャンセル料の段階が違う。改訂を当てる案件で無いと要確認）",
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "tour"
+                      ]
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "const": "custom"
+                        },
+                        "label": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "plan": {
+                          "description": "利益のプラン＝料金の決め方 profit.byPlan の名前（例 各都市ガイド（ホテル4都市以上）・スルーガイド（ホテル3都市まで）・ガイドなし・ホテル付き）。行程のガイドとホテルの有無・ホテルに泊まる都市の数で選ぶ。表が在るのに渡さないと要確認（オプショナルツアーは要らない）",
+                          "type": "string"
+                        },
+                        "optional": {
+                          "description": "オプショナルツアーを仕入れから組んだとき true（キャンセル料をオプショナルツアーの段階 cancel.optional で出す）",
+                          "type": "boolean"
+                        },
+                        "stay": {
+                          "description": "宿泊を伴うオプショナルツアーなら true・日帰りなら false（2027 年からのキャンセル料の段階が違う。改訂を当てる案件で無いと要確認）",
+                          "type": "boolean"
+                        },
+                        "parts": {
+                          "minItems": 1,
+                          "type": "array",
+                          "items": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "category": {
+                                    "type": "string",
+                                    "minLength": 1
+                                  },
+                                  "item": {
+                                    "type": "string",
+                                    "minLength": 1
+                                  },
+                                  "qty": {
+                                    "type": "number",
+                                    "exclusiveMinimum": 0
+                                  }
+                                },
+                                "required": [
+                                  "category",
+                                  "item"
+                                ]
+                              },
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "manual": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "description": "この案件の「手で足した料金」の番号（m1 など）か項目。手配先に聞いた一回きりの額（料金表に無い区間の専用車など）を盛井様が管理画面の原価で足したもの。caseId が要る"
+                                  },
+                                  "qty": {
+                                    "type": "number",
+                                    "exclusiveMinimum": 0
+                                  }
+                                },
+                                "required": [
+                                  "manual"
+                                ]
+                              }
+                            ]
+                          }
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "label",
+                        "parts"
+                      ]
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "const": "air"
+                        },
+                        "leg": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "fareUsd": {
+                          "type": "number",
+                          "exclusiveMinimum": 0
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "leg",
+                        "fareUsd"
+                      ]
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "const": "corp"
+                        },
+                        "partner": {
+                          "type": "string",
+                          "minLength": 1,
+                          "description": "取引先の顧客番号（料金表の分類 corp の列1）"
+                        },
+                        "item": {
+                          "type": "string",
+                          "minLength": 1,
+                          "description": "料金表の取引先の行の項目（日本語かウズベク語）"
+                        },
+                        "qty": {
+                          "description": "人数に掛ける数（泊数・日数など）",
+                          "type": "number",
+                          "exclusiveMinimum": 0
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "partner",
+                        "item"
+                      ]
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "label",
+                "item"
+              ]
+            }
+          },
+          "rate": {
+            "description": "為替（円／USD）。人が言った数字はそのまま渡す（その日のレートとして使う）。みずほで読んだ TTS もここ（tts: true を添える）。道具は取りに行かない",
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "tts": {
+            "description": "rate が TTS のとき true（人が「TTS」と言った・みずほで読んだ）。道具が上乗せ（fx.markup）を足す。人が「レート／為替」と言っただけなら付けない",
+            "type": "boolean"
+          },
+          "card": {
+            "description": "カード払い（手数料を円に足す）。省くと案件の支払い方",
+            "type": "boolean"
+          },
+          "cancelOn": {
+            "description": "取り消しの日（キャンセル料を出す）",
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "pay": {
+            "description": "支払い方（1＝申込金10%・2＝申込金20%・3＝全額・4＝カード）。省くと案件の支払い方。1・2 なら申込金と残金（deposit）を返す",
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 4
+          },
+          "purpose": {
+            "description": "quote（既定）＝お客様に出す見積もり：出発の年度の仕入れが無ければ前の年度で計算せず要確認で返す／bill＝請求・手配の額（送った見積もりが無いときだけ）：前の年度の仕入れで計算して notes に残す",
+            "type": "string",
+            "enum": [
+              "quote",
+              "bill"
+            ]
+          }
+        },
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      }
+    },
+    {
+      "name": "check_consistency",
+      "description": "毎朝の点検。時刻の矛盾・手配漏れ・請求の遅れと入金期限超過・発売日・パスポートの期限（3か月未満は必ず、6か月未満は注意）・翻訳待ち・あとから発売されるチケット・至急手配の決まりを急ぐ順に返す。画面に無い点検の結果は「お知らせ」に書く（AI の行を入れ替える）。手配の行は直さない（人が直した時刻も知らせるだけ）",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "caseId": {
+            "description": "案件の番号。省くと全部の案件",
+            "type": "string",
+            "minLength": 1
+          },
+          "write": {
+            "description": "画面に無い点検の結果を「お知らせ」に書くか（既定 true）",
+            "type": "boolean"
+          }
+        },
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      }
+    },
+    {
+      "name": "render_document",
+      "description": "書類（工程表兼見積もり・行程案・最終工程表・請求書・領収書）の PDF を作って案件のフォルダに置き、書類の表に足す。工程表兼見積もりと最終工程表は Excel も作る。前の版は旧版にする。作れない理由があれば作らずに返す。最終工程表は attach（下書きに添える会社の添付の名前 common・チケットの docId）も返す＝全部を fetch_document で添える。lines は PDF に入った字の行＝書類の中身（時刻・案内・便）を言うときは lines に在る字だけを言い、無い物は「書類に無い」と言う",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "caseId": {
+            "type": "string",
+            "pattern": "^T-\\d{4}-\\d{2,3}$",
+            "description": "案件番号（T-YYMM-NN）"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "quote",
+              "plan",
+              "itinerary",
+              "final",
+              "invoice",
+              "receipt"
+            ],
+            "description": "quote＝工程表兼見積もり／plan＝行程案（料金なし。料金が決まる前に先に送る行程）／itinerary＝途中の行程表（申し込みの後・最終工程表の前に送る行程。行程と料金に含まれるもの）／final＝最終工程表／invoice＝請求書／receipt＝領収書"
+          },
+          "invoiceId": {
+            "description": "請求書・領収書のときの請求の番号",
+            "type": "string",
+            "minLength": 1
+          },
+          "quote": {
+            "description": "工程表兼見積もりのとき：calculate_quote の答え（明細・合計・要確認）。最終工程表のとき：ツアー料金の欄を付ける案件だけ（決まりの帳面 document.finalPriceTable）。送った見積もりの答え、記録に無ければ盛井様に聞いた額で撃った calculate_quote の答えを渡す（記録が無いことは付けない理由にならない）",
+            "type": "object",
+            "properties": {
+              "lines": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "label": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "unitUsd": {
+                      "type": "number"
+                    },
+                    "qty": {
+                      "type": "number"
+                    },
+                    "amountUsd": {
+                      "type": "number"
+                    },
+                    "tour": {
+                      "description": "calculate_quote の答えのまま（ツアーそのものの代金の行の印）",
+                      "type": "boolean",
+                      "const": true
+                    },
+                    "apart": {
+                      "description": "calculate_quote の答えのまま（「お一人あたり」にまとめない行の印）",
+                      "type": "boolean",
+                      "const": true
+                    }
+                  },
+                  "required": [
+                    "label",
+                    "unitUsd",
+                    "qty",
+                    "amountUsd"
+                  ]
+                }
+              },
+              "options": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "label": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "usd": {
+                      "type": "number"
+                    },
+                    "perPersonUsd": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "label",
+                    "usd"
+                  ]
+                }
+              },
+              "totalUsd": {
+                "type": "number"
+              },
+              "yen": {
+                "type": "object",
+                "properties": {
+                  "rate": {
+                    "type": "number"
+                  },
+                  "totalJpy": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "required": [
+                  "rate",
+                  "totalJpy"
+                ]
+              },
+              "pending": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "covers": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "calculate_quote の答えの covers（数えた物の名前）をそのまま"
+              }
+            },
+            "required": [
+              "lines",
+              "options",
+              "totalUsd",
+              "pending",
+              "covers"
+            ]
+          },
+          "noPriceTable": {
+            "description": "最終工程表：盛井様がこの案件にツアー料金の欄を付けないと答えたときだけ true。決まりが「付けない」でない案件は quote か これ のどちらかが無いと作らずに聞き返す形を返す（quote と一緒に渡さない）",
+            "type": "boolean",
+            "const": true
+          },
+          "alternatives": {
+            "description": "見積もり：人数・ホテルのランク・部屋割りの違う売値を 1 枚に並べるとき（違いごとに calculate_quote を撃って渡す）。ルートが違うなら案件を分ける",
+            "maxItems": 8,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "label": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "違いの名前（例「4 名 ツイン 2 部屋」「3 つ星」）"
+                },
+                "pax": {
+                  "description": "その違いの人数（1 人あたりを出す）",
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "quote": {
+                  "type": "object",
+                  "properties": {
+                    "lines": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "label": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "unitUsd": {
+                            "type": "number"
+                          },
+                          "qty": {
+                            "type": "number"
+                          },
+                          "amountUsd": {
+                            "type": "number"
+                          },
+                          "tour": {
+                            "description": "calculate_quote の答えのまま（ツアーそのものの代金の行の印）",
+                            "type": "boolean",
+                            "const": true
+                          },
+                          "apart": {
+                            "description": "calculate_quote の答えのまま（「お一人あたり」にまとめない行の印）",
+                            "type": "boolean",
+                            "const": true
+                          }
+                        },
+                        "required": [
+                          "label",
+                          "unitUsd",
+                          "qty",
+                          "amountUsd"
+                        ]
+                      }
+                    },
+                    "options": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "label": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "usd": {
+                            "type": "number"
+                          },
+                          "perPersonUsd": {
+                            "type": "number"
+                          }
+                        },
+                        "required": [
+                          "label",
+                          "usd"
+                        ]
+                      }
+                    },
+                    "totalUsd": {
+                      "type": "number"
+                    },
+                    "yen": {
+                      "type": "object",
+                      "properties": {
+                        "rate": {
+                          "type": "number"
+                        },
+                        "totalJpy": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        }
+                      },
+                      "required": [
+                        "rate",
+                        "totalJpy"
+                      ]
+                    },
+                    "pending": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "covers": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "description": "calculate_quote の答えの covers（数えた物の名前）をそのまま"
+                    }
+                  },
+                  "required": [
+                    "lines",
+                    "options",
+                    "totalUsd",
+                    "pending",
+                    "covers"
+                  ],
+                  "description": "その違いで撃った calculate_quote の答え"
+                }
+              },
+              "required": [
+                "label",
+                "quote"
+              ]
+            }
+          },
+          "adjustments": {
+            "description": "請求書・領収書（表の形）の合計の下の行（お申込金 入金済み -300 など。引くなら負・書類には正の数で出る）。明細＋これ＝請求額でなければ作らない（upsert_invoice が返した adjustments をそのまま）",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "label": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "usd": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "label",
+                "usd"
+              ]
+            }
+          },
+          "yenRows": {
+            "description": "カード払いの請求書・領収書の手数料の 1 行（ラベル例「手数料3.6％」）。ほかの種類には書けない",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "label": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "jpy": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": [
+                "label",
+                "jpy"
+              ]
+            }
+          },
+          "depositPercent": {
+            "description": "申込金（dep10・dep20）の請求書・領収書の「お申込金 〇％」の割合。省けば種類の名の割合（10・20）。いつもと違う前金（50% など）は頼まれた割合を渡す。請求の額が合計×割合と 5 ドル以上違えば作らない",
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 99
+          },
+          "currency": {
+            "description": "領収書：JPY＝日本で受け取った分／USD＝現地で受け取った分",
+            "type": "string",
+            "enum": [
+              "JPY",
+              "USD"
+            ]
+          },
+          "nameEn": {
+            "description": "現地（USD）の領収書に添えるローマ字の名前",
+            "type": "string",
+            "maxLength": 80
+          }
+        },
+        "required": [
+          "caseId",
+          "kind"
+        ],
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      }
+    },
+    {
+      "name": "list_passport_revs",
+      "description": "案件の乗客のパスポートを直すときに upsert_passport へ添える rev を返す。乗客の順番・姓の頭文字・旅券番号の下4桁・未完の欄（国籍・発行国）だけで、全番号・生年月日は返さない（全番号は代表者が管理画面のパスポートの窓で見る）",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "caseId": {
+            "type": "string",
+            "pattern": "^T-\\d{4}-\\d{2,3}$",
+            "description": "案件番号（T-YYMM-NN）"
+          }
+        },
+        "required": [
+          "caseId"
+        ],
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      }
+    },
+    {
+      "name": "upsert_passport",
+      "description": "乗客のパスポートを書く。パスポートのブックと業務の「乗客」（氏名・国籍・有効期限・下4桁）を同時に書く。旅券番号の形（英字2＋数字7）が合わなければ何も書かない。番号が変わったら前の番号を「古い旅券番号」に残す。国籍・発行国は分からなければ省く（推さない）＝その乗客は incomplete に「要確認」で返る",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "caseId": {
+            "type": "string",
+            "pattern": "^T-\\d{4}-\\d{2,3}$",
+            "description": "案件番号（T-YYMM-NN）"
+          },
+          "passengers": {
+            "minItems": 1,
+            "maxItems": 20,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "seq": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 99,
+                  "description": "乗客の順番（1 から）"
+                },
+                "family": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 60,
+                  "description": "姓（ローマ字）"
+                },
+                "given": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 60,
+                  "description": "名（ローマ字）"
+                },
+                "birth": {
+                  "type": "string",
+                  "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                  "description": "生年月日"
+                },
+                "sex": {
+                  "type": "string",
+                  "enum": [
+                    "M",
+                    "F"
+                  ],
+                  "description": "性別"
+                },
+                "nationality": {
+                  "description": "国籍。分からなければ省く（推して埋めない＝その乗客は未完。列車の予約は止まり、毎朝の点検が知らせる）",
+                  "type": "string",
+                  "maxLength": 40
+                },
+                "number": {
+                  "type": "string",
+                  "description": "旅券番号（英字 2＋数字 7）"
+                },
+                "issuer": {
+                  "description": "発行国。分からなければ省く（未完）",
+                  "type": "string",
+                  "maxLength": 40
+                },
+                "expires": {
+                  "type": "string",
+                  "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                  "description": "有効期限"
+                },
+                "rev": {
+                  "description": "直すとき：list_passport_revs の rev",
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": [
+                "seq",
+                "family",
+                "given",
+                "birth",
+                "sex",
+                "number",
+                "expires"
+              ]
+            }
+          }
+        },
+        "required": [
+          "caseId",
+          "passengers"
+        ],
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      }
+    },
+    {
+      "name": "save_case_file",
+      "description": "受信箱の添付（Gmail の道具が落としたファイル）をドライブに置く。passport＝パスポートの画像をパスポートのフォルダ（代表者だけ）へ・閲覧の記録に保存を残し、手元の写しを消す。application＝申込書（画像・PDF・.xlsx）・photo＝顔写真・visaForm＝E-VISA の申請書・visa＝ビザの書類（E-VISA・招待状・LOI）も同じフォルダへ（書類の表には足さない）。ticket・airTicket・hotelConf・voucher＝受け取ったチケット・予約確認書・バウチャーは書類のフォルダへ置き書類の表に 1 行（date＝対象の日）。画像の中身は返さない（ファイルの id・名前と、パスポートは旅券番号の下4桁、受け取った書類は書類の番号）",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "caseId": {
+            "type": "string",
+            "pattern": "^T-\\d{4}-\\d{2,3}$",
+            "description": "案件番号（T-YYMM-NN）"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "passport",
+              "photo",
+              "application",
+              "visaForm",
+              "visa",
+              "ticket",
+              "airTicket",
+              "hotelConf",
+              "voucher"
+            ],
+            "description": "パスポートのフォルダへ（共有しない）：passport＝パスポートの画像／photo＝顔写真／application＝申込書／visaForm＝E-VISA の申請書／visa＝ビザの書類（E-VISA・招待状・LOI）。書類の表へ（管理画面の書類のタブ）：ticket＝人が取った列車のチケット／airTicket＝国内線のチケット／hotelConf＝ホテルの予約確認書／voucher＝バウチャー"
+          },
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Gmail の道具が添付を落としたファイルの道（添付の置き場の中だけ）"
+          },
+          "seq": {
+            "description": "passport・photo のとき、何人目の乗客か（乗客の順番）",
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
+          "date": {
+            "description": "受け取った書類の対象の日（乗る日・ホテルのチェックインの日。書類の表の「対象の日」）",
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          }
+        },
+        "required": [
+          "caseId",
+          "kind",
+          "path"
+        ],
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      }
+    },
+    {
+      "name": "read_passport_image",
+      "description": "パスポートの画像を、会話を残さない使い捨ての Claude で読み、読めた欄をパスポートのブックへ書く（閲覧の記録つき）。旅券番号は MRZ の検査数字で確かめ、合わない・読めない欄があれば書かずに要確認で返す。画像はパスポートのフォルダへ置き手元の写しを消す。返すのは下4桁・有効期限・要確認だけ（旅券番号・生年月日は返さない）。係は画像を自分で開かない",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "caseId": {
+            "type": "string",
+            "pattern": "^T-\\d{4}-\\d{2,3}$",
+            "description": "案件番号（T-YYMM-NN）"
+          },
+          "seq": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 99,
+            "description": "何人目の乗客か（乗客の順番）"
+          },
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Gmail の道具が添付を落としたパスポートの画像の道（添付の置き場の中だけ）"
+          }
+        },
+        "required": [
+          "caseId",
+          "seq",
+          "path"
+        ],
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      }
+    },
+    {
+      "name": "fetch_document",
+      "description": "ドライブにある書類を手元に写し、道を返す（draft_gmail_message の attachments に渡す）。docId＝書類の表の行（前の回の最終工程表・請求書・領収書・列車と国内線のチケット・ホテルの予約確認書・バウチャー）／common＝会社の決まった添付＝盛井様の原本（白紙の申込書・ご旅行安全のしおり・待ち合わせ場所など。名前は get_settings の commonFiles）／secret＝パスポートのフォルダの物（save_case_file が返した名前。パスポートの画像・顔写真・E-VISA の申請書・ビザの書類。閲覧の記録つき）。申込書（全部の番号が入る）と旧版は写さない。中身は返さない",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "docId": {
+            "description": "書類の表の書類の番号（前の回の最終工程表・請求書・列車のチケットなど。get_case の documents）",
+            "type": "string"
+          },
+          "common": {
+            "description": "会社の決まった添付の名前（get_settings の document の commonFiles の名前。白紙の申込書・ご旅行安全のしおりなど）",
+            "type": "string"
+          },
+          "secret": {
+            "description": "パスポートのフォルダに置いたファイルの名前（save_case_file が返した name。パスポートの画像・顔写真・E-VISA の申請書・ビザの書類だけ。現地の手配会社への依頼・E-VISA をお客様へ送る下書きに添える）",
+            "type": "string"
+          }
+        },
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      }
+    },
+    {
+      "name": "read_application",
+      "description": "申込書（●お申込書.xlsx）を読む。乗客のパスポートの欄は道具の中でパスポートのブックへ書き（閲覧の記録つき）、返すのは乗客の順番・ローマ字・性別・旅券番号の下4桁・有効期限の注意と「要確認」だけ（旅券番号・生年月日は返さない）。申込書に国籍・発行国の欄は無い＝その乗客は未完（パスポートの写しか 7 項目で入れる）。読めない欄は推さずに要確認",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "caseId": {
+            "type": "string",
+            "pattern": "^T-\\d{4}-\\d{2,3}$",
+            "description": "案件番号（T-YYMM-NN）"
+          },
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Gmail の道具が申込書の .xlsx を落としたファイルの道（添付の置き場の中だけ）"
+          }
+        },
+        "required": [
+          "caseId",
+          "path"
+        ],
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      }
+    },
+    {
+      "name": "list_price_rows",
+      "description": "料金表（販売）・一覧・仕入れの料金表（原価のブック）の行を rev つきで読む。分類（料金表と仕入れの料金表は適用年度も）で絞らなければ読まない。仕入れの料金表は代表者がその会話で直す値をはっきり言ったときだけ読む（係が自分から読まない）",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "table": {
+            "type": "string",
+            "enum": [
+              "prices",
+              "lists",
+              "buyPrices"
+            ],
+            "description": "prices＝業務のブックの料金表（販売）／lists＝一覧／buyPrices＝原価のブックの仕入れの料金表"
+          },
+          "category": {
+            "type": "string",
+            "minLength": 1,
+            "description": "分類。prices は pack／visa／transfer／hotel／guide／train／entry／optional／corp、lists は room／vehicle／hotel／restaurant／trainNo／optionalTour、buyPrices は表の分類（ホテル・ガイド・送迎・入場料・食事・国内線・オプショナルツアー・列車）"
+          },
+          "year": {
+            "description": "適用年度。prices と buyPrices では必ず（一覧は年度を持たない）",
+            "type": "integer",
+            "minimum": 2000,
+            "maximum": 2100
+          },
+          "item": {
+            "description": "buyPrices だけ：項目で更に絞る",
+            "type": "string"
+          }
+        },
+        "required": [
+          "table",
+          "category"
+        ],
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      }
+    },
+    {
+      "name": "set_rule",
+      "description": "決まりの帳面（料金の決め方・設定の、問いのある行）に盛井様の答えを書く。値と「決めた日と答えの言葉」の列だけを書き、次の見積もり・書類から聞かずに効く。問いの無い行は書かない。rev は get_settings の ledger で読んだ値。盛井様が答えたときだけ使う",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "book": {
+            "type": "string",
+            "enum": [
+              "pricingRules",
+              "settings"
+            ],
+            "description": "pricingRules＝料金の決め方（原価のブック）／settings＝設定（業務のブック）。ledger の book"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "description": "決まりの名前（ledger の name）"
+          },
+          "value": {
+            "type": "string",
+            "minLength": 1,
+            "description": "値（行の型どおり。json は JSON の文字。行程の行の決まり＝bibiKhanumLine・tashkentNavoiLine・guideWishLine・tourEndLine は行程に書く行の字そのもの（頭の時刻なし）・cityDay2End は時刻「18:00頃」）"
+          },
+          "words": {
+            "type": "string",
+            "description": "盛井様の答えの言葉（「はい」・「6 名は $630 で」など。そのまま残す）"
+          },
+          "rev": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991,
+            "description": "ledger で読んだときの rev（古ければ書かない）"
+          }
+        },
+        "required": [
+          "book",
+          "name",
+          "value",
+          "words",
+          "rev"
+        ],
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      }
+    },
+    {
+      "name": "upsert_price_row",
+      "description": "料金表・一覧・仕入れの料金表の行を 1 行足すか直す。消す口は無い。料金の改定は新しい適用年度の行を足す（古い年度は残す）。直すときは読んだときの rev（古ければ書かない）。答えは書いた 1 行だけ。代表者が頼んだときだけ使う",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "row": {
+            "oneOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "table": {
+                    "type": "string",
+                    "const": "prices"
+                  },
+                  "category": {
+                    "type": "string",
+                    "enum": [
+                      "pack",
+                      "visa",
+                      "transfer",
+                      "hotel",
+                      "guide",
+                      "train",
+                      "entry",
+                      "optional",
+                      "corp"
+                    ],
+                    "description": "料金表の分類"
+                  },
+                  "no": {
+                    "description": "直す行の番号（list_price_rows の no）。足すときは省く",
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "cells": {
+                    "maxItems": 12,
+                    "type": "array",
+                    "items": {
+                      "type": [
+                        "string",
+                        "number"
+                      ]
+                    },
+                    "description": "列1〜列12 を左から（分類ごとの並びは管理画面の料金マスターと同じ）。適用年度の列まで必ず書く"
+                  }
+                },
+                "required": [
+                  "table",
+                  "category",
+                  "cells"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "table": {
+                    "type": "string",
+                    "const": "lists"
+                  },
+                  "category": {
+                    "type": "string",
+                    "enum": [
+                      "room",
+                      "vehicle",
+                      "hotel",
+                      "restaurant",
+                      "trainNo",
+                      "optionalTour"
+                    ]
+                  },
+                  "key": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "値（分類の中で 1 つ）"
+                  },
+                  "ja": {
+                    "type": "string"
+                  },
+                  "uz": {
+                    "type": "string"
+                  },
+                  "city": {
+                    "description": "都市（ホテルのとき）",
+                    "type": "string"
+                  },
+                  "addr": {
+                    "description": "住所（ホテルのとき）",
+                    "type": "string"
+                  },
+                  "order": {
+                    "description": "並び順",
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "required": [
+                  "table",
+                  "category",
+                  "key"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "table": {
+                    "type": "string",
+                    "const": "buyPrices"
+                  },
+                  "category": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "item": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "pax": {
+                    "description": "人数（人数ごとの料金のときだけ。1〜8）",
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 8
+                  },
+                  "amount": {
+                    "type": "number",
+                    "minimum": 0,
+                    "description": "料金"
+                  },
+                  "currency": {
+                    "type": "string",
+                    "enum": [
+                      "USD",
+                      "JPY",
+                      "UZS"
+                    ],
+                    "description": "通貨（列車はスム＝UZS）"
+                  },
+                  "year": {
+                    "type": "integer",
+                    "minimum": 2000,
+                    "maximum": 2100,
+                    "description": "適用年度"
+                  }
+                },
+                "required": [
+                  "table",
+                  "category",
+                  "item",
+                  "amount",
+                  "currency",
+                  "year"
+                ],
+                "additionalProperties": false
+              }
+            ]
+          },
+          "rev": {
+            "description": "既にある行を直すときは読んだときの rev。足すときは省く",
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "row"
+        ],
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      }
+    }
+  ],
+  "serverInfo": {
+    "name": "tourdesk",
+    "version": "0.1.0"
+  },
+  "protocolVersion": null,
+  "instructions": null,
+  "durationMs": 13273,
+  "stderr": "環境変数がありません。Tour Desk の提供元に、会員サイトへの登録を頼んでください（TOURDESK_SHEET_ID・TOURDESK_PASSPORT_SHEET_ID・TOURDESK_COST_SHEET_ID・TOURDESK_DRIVE_ROOT_ID・GOOGLE_OAUTH_CLIENT_ID）。会員サイトの導入マニュアルの指示書をもう一度貼ると、このパソコンの金庫に入れる窓が出ます（GOOGLE_OAUTH_CLIENT_SECRET）。会員サイトの導入マニュアルの指示書をもう一度貼ると、Google の許可の画面が出ます（TOURDESK_GOOGLE_REFRESH_TOKEN）\n"
+}
