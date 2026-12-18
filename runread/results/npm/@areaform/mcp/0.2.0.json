@@ -1,0 +1,726 @@
+{
+  "format": "smallprint-runread/1",
+  "registry": "npm",
+  "name": "@areaform/mcp",
+  "version": "0.2.0",
+  "integrity": {
+    "dist": "sha512-88GrXfajzXfW97a7K76duQoYGdbMM2rTVOArFMRXAVMvrnhwQvMLGRVKmFcyy3sqbBtjzMGOwk6qYizT7WTepw==",
+    "installed": "sha512-88GrXfajzXfW97a7K76duQoYGdbMM2rTVOArFMRXAVMvrnhwQvMLGRVKmFcyy3sqbBtjzMGOwk6qYizT7WTepw=="
+  },
+  "bin": "node_modules/@areaform/mcp/./dist/main.js",
+  "main": null,
+  "resolved": {
+    "zod": "4.6.7",
+    "sdk": "1.32.2",
+    "ajv": "8.20.0",
+    "typebox": null
+  },
+  "installScriptsRan": false,
+  "envNames": [],
+  "args": [],
+  "run": {
+    "host": "es-backend",
+    "container": "podman",
+    "image": "docker.io/library/node:22-bookworm-slim",
+    "node": "v22.24.0",
+    "sdk": "1.32.1",
+    "at": "2026-12-17T15:18:49.155Z"
+  },
+  "status": "tools",
+  "tools": [
+    {
+      "name": "create_draft",
+      "description": "Start a new Draft with one Level, dropping the current one. Returns the Document, and the Preset for its Space Kind with the Zone Categories to use.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Name of the Space"
+          },
+          "kind": {
+            "type": "string",
+            "description": "Space Kind: exhibition, office, store, warehouse, cafe, mall, storage, flat or client-defined"
+          },
+          "size": {
+            "description": "Width and depth of the placeholder Outline in metres (default 10×10)",
+            "type": "array",
+            "items": [
+              {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              {
+                "type": "number",
+                "exclusiveMinimum": 0
+              }
+            ],
+            "additionalItems": false,
+            "minItems": 2,
+            "maxItems": 2
+          }
+        },
+        "required": [
+          "name",
+          "kind"
+        ],
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "open_document",
+      "description": "Open a plan saved earlier, dropping the current Draft: a Draft folder or its plan.json. The plan is checked as on any load; Elements that break an Invariant are dropped and listed in repairs. Its Source image is found next to it. Returns the Document; change it with apply_commands and write it back with save_document.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "Folder holding plan.json, or the plan file itself"
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "apply_commands",
+      "description": "Apply Commands to the Draft in order, as one undo step. If any is rejected, none is applied, and the result names the first failing Command and the Invariants it broke. On success, returns the Diagnostics (non-blocking problems) of the Draft. Coordinates are metres, Y up (convert Source points with source_to_plan); ids are yours to choose, and levelId is the one create_draft returned. The Commands, by example:\n- level.setOutline: The Level's footprint. A ring is [x, y] points in metres, Y up, the first point not repeated; `holes` (rings) are optional.\n  {\"type\":\"level.setOutline\",\"levelId\":\"<levelId>\",\"outline\":{\"outer\":[[0,0],[30,0],[30,20],[0,20]]}}\n- wall.add: A Wall from a to b (points, or { nodeId } of an existing Wall Node), thickness in metres. Walls ending at the same point share a Wall Node; a Wall crossing another splits it.\n  {\"type\":\"wall.add\",\"levelId\":\"<levelId>\",\"id\":\"wall-south\",\"a\":[0,0],\"b\":[30,0],\"thickness\":0.3}\n- walls.fromOutline: Walls along every Outline edge no Wall covers yet.\n  {\"type\":\"walls.fromOutline\",\"levelId\":\"<levelId>\",\"thickness\":0.3}\n- opening.add: An Opening in a Wall. kind: door | entrance | passage | emergency-exit | window. offset: metres along the Wall from its a to the Opening's centre. Doors may add hinge: start | end and swing: left | right. A window stands only on a Wall, is never walked through, and may add sill and top, metres above the floor (0.9 and 2.1 when absent).\n  {\"type\":\"opening.add\",\"levelId\":\"<levelId>\",\"opening\":{\"id\":\"entrance-1\",\"kind\":\"entrance\",\"width\":3,\"host\":\"wall\",\"wallId\":\"wall-south\",\"offset\":20}}\n- opening.add: An Opening where no Wall is drawn: position is its centre, angle (radians, CCW from +X) the direction across its width.\n  {\"type\":\"opening.add\",\"levelId\":\"<levelId>\",\"opening\":{\"id\":\"passage-1\",\"kind\":\"passage\",\"width\":2,\"host\":\"free\",\"position\":[15,10],\"angle\":0}}\n- zone.add: A Zone. category: one of the Preset's Zone Categories (create_draft lists them); restricted: true for a walkable area where nothing may be placed (aisles, fire lanes); walkAround: true for a Zone visitors' routes go around, not through (booths, bays; set from the category when it says so); label is shown on the plan.\n  {\"type\":\"zone.add\",\"levelId\":\"<levelId>\",\"zone\":{\"id\":\"booth-A1\",\"label\":\"A1\",\"category\":\"booth\",\"shape\":{\"outer\":[[2,2],[5,2],[5,5],[2,5]]}}}\n- obstacle.add: Something that blocks movement. kind: column | shaft | void | other.\n  {\"type\":\"obstacle.add\",\"levelId\":\"<levelId>\",\"obstacle\":{\"id\":\"column-1\",\"kind\":\"column\",\"shape\":{\"outer\":[[9.7,9.7],[10.3,9.7],[10.3,10.3],[9.7,10.3]]}}}\n- object.add: Furniture or a pot plant standing on the floor, for looks only: it never changes routes. type is one of the built-in catalogue's (width × depth × height, metres, at rotation 0): desk-1.6m 1.6×0.8×0.75, chair-office 0.54×0.57×0.95, table-meeting-2.4m 2.4×1.1×0.75, table-cafe-0.7m 0.7×0.7×0.75, chair-cafe 0.44×0.47×0.84, stool-bar 0.4×0.4×0.76, stool 0.36×0.36×0.46, cabinet-0.8m 0.8×0.46×0.75, sofa-2m 2×0.85×0.8, shelf-0.6m 0.6×0.4×1.8, shelf-0.9m 0.9×0.4×1.8, shelf-1.2m 1.2×0.4×1.8, shelf-island-1.2m 1.2×0.9×1.4, counter-1.6m 1.64×0.62×1.3, rack-clothes-1.2m 1.26×0.5×1.6, plant-pot 0.4×0.4×1.31. position is the centre of its footprint; rotation is degrees counter-clockwise, any angle (kept within 0 to 360, to a tenth): at 0 its front (a desk's knee side, a shelf's open side, a counter's customer side) faces −Y, 90 +X, 180 +Y, 270 −X, so a shelf against a Wall faces away from it; along a slanted Wall, use the Wall's angle. Keep about 1 m clear in front of doors and 1.2 m walkways. object.update moves or turns one, object.delete removes it.\n  {\"type\":\"object.add\",\"levelId\":\"<levelId>\",\"object\":{\"id\":\"desk-1\",\"type\":\"desk-1.6m\",\"position\":[6,4],\"rotation\":0}}\n- zone.update: Changes to a Zone's fields (label, category, restricted, walkAround, innerSpace, shape, …); innerSpace: { space, fit? } names another Space shown inside the Zone, such as a shop's own plan in a mall's unit, with fit { x, y, rotation } placing its coordinates in this one (rotation in radians); set it only when the person names that Space. opening.update, obstacle.update and wall.update (thickness) work the same way with their own id field.\n  {\"type\":\"zone.update\",\"levelId\":\"<levelId>\",\"zoneId\":\"booth-A1\",\"changes\":{\"label\":\"A2\"}}\n- level.update: A Level's fields: name, elevation (metres of its floor above the ground) and height (floor to ceiling in metres; create_space takes the Space Kind's usual one, so set it when the Source gives one: its Walls are drawn that tall in 3D).\n  {\"type\":\"level.update\",\"levelId\":\"<levelId>\",\"changes\":{\"height\":3.05}}\n- space.update: The Space Kind: exhibition | office | store | warehouse | cafe | mall | storage | flat. It picks the Zone Categories offered and the Furnish rules; change it when the Space turns out to be another kind than first read. Zones keep their categories.\n  {\"type\":\"space.update\",\"changes\":{\"kind\":\"office\"}}\n- space.update: The Content Languages the plan's text is in: label and name fields are in the default; others are offered as translations. BCP 47 tags. Set it when the source shows which language its names are in.\n  {\"type\":\"space.update\",\"changes\":{\"languages\":{\"default\":\"en\",\"others\":[\"pl\"]}}}\n- space.update: The Space's own Zone Categories, read before the built-in ones: id (what a Zone's category stores), label (its name in the default language; translate it with text.set and a category target), color (#rrggbb, the Zones' fill) and icon (an id from the collection: accessibility, archive, baby, banknote, bath, battery-charging, bed, bike, book-open, boxes, briefcase, briefcase-medical, car, clapperboard, clipboard-list, coffee, concierge-bell, cooking-pot, door-open, dumbbell, flower-2, footprints, gamepad-2, gem, glasses, heart, info, key, lamp, lamp-desk, laptop, mailbox, mic, music, package, phone, pill, printer, scissors, server, shirt, shopping-cart, smartphone, sofa, sparkles, square-parking, star, store, sun, theater, toilet, toy-brick, truck, users, utensils, utensils-crossed, wine, wrench). One with a built-in id (wc, cafe, …) renames or recolours it. Use it when the source names kinds of place the Space Kind does not suggest. The whole list is set at once.\n  {\"type\":\"space.update\",\"changes\":{\"categories\":[{\"id\":\"bakery\",\"label\":\"Bakery\",\"color\":\"#f6e4d4\",\"icon\":\"coffee\"}]}}\n- space.update: The owner's brand colour, #rrggbb: what visitors see on pressed buttons, the route and Objects outside any Zone. Set it only when the person gives one; undefined goes back to Areaform's own.\n  {\"type\":\"space.update\",\"changes\":{\"accent\":\"#c2410c\"}}\n- text.set: One text in one Content Language: target is { kind: 'zone', levelId, zoneId }, { kind: 'level', levelId }, { kind: 'connection', connectionId }, { kind: 'category', categoryId } or { kind: 'space' }. In the default language it sets the label or name itself; an empty text removes a translation.\n  {\"type\":\"text.set\",\"target\":{\"kind\":\"zone\",\"levelId\":\"<levelId>\",\"zoneId\":\"booth-A1\"},\"language\":\"pl\",\"text\":\"Stoisko A2\"}\n- viewpoint.add: A camera for the 3D view's tour, last in the Level's order (or at index). target is the floor point it looks at; bearing and tilt are degrees: bearing is the compass direction it looks towards (0 north, 90 east), tilt goes from 0 (straight down) to 87 (just above the floor). Get the distance from frame_viewpoint rather than guessing it. viewpoint.update, viewpoint.move (to index) and viewpoint.delete take a viewpointId.\n  {\"type\":\"viewpoint.add\",\"levelId\":\"<levelId>\",\"viewpoint\":{\"id\":\"entrance-view\",\"name\":\"Entrance\",\"target\":[5,1],\"bearing\":0,\"tilt\":55,\"distance\":18,\"flight\":3,\"pause\":2}}\n- zone.delete: Deletes; opening.delete, obstacle.delete and wall.delete (which takes its Openings with it) work the same way.\n  {\"type\":\"zone.delete\",\"levelId\":\"<levelId>\",\"zoneId\":\"booth-A1\"}",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "commands": {
+            "minItems": 1,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "type": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "type"
+              ],
+              "additionalProperties": {}
+            },
+            "description": "Core Commands, each with its `type`"
+          }
+        },
+        "required": [
+          "commands"
+        ],
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "get_document",
+      "description": "Return the Draft as a Document. A large plan can be more than one result holds: ask for less with levelId (one Level), include (only some parts of each Level) or summary (counts and Zone names, no geometry). With none, the whole Document.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "levelId": {
+            "description": "Only this Level",
+            "type": "string"
+          },
+          "include": {
+            "description": "Only these parts of each Level (walls brings their Wall Nodes); the Level's id, name and heights always come",
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "outline",
+                "walls",
+                "openings",
+                "zones",
+                "obstacles",
+                "objects",
+                "underlays",
+                "viewpoints"
+              ]
+            }
+          },
+          "summary": {
+            "description": "Each Level's counts and its Zones' id, label and category only",
+            "type": "boolean"
+          }
+        },
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "get_diagnostics",
+      "description": "Return the Diagnostics of the Draft: Zones outside the Outline, overlapping Zones or Walls, Openings off their Wall, and so on.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "match_zones",
+      "description": "Match the person's own records (rows of a booking list, an exhibitor export) to Zones by a key, and propose zone.update Commands copying record fields onto each matched Zone. Nothing is applied. Unless exact, case, spaces and - _ . / are ignored, so \"A-12\" matches \"a12\". Only one-to-one matches get Commands; the result lists records naming no Zone, records naming several Zones, Zones named by several records, and Zones no record names, for you to resolve with the person.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "rows": {
+            "minItems": 1,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "propertyNames": {
+                "type": "string"
+              },
+              "additionalProperties": {}
+            },
+            "description": "The records, each an object of fields"
+          },
+          "key": {
+            "type": "string",
+            "description": "The record field naming the Zone, e.g. \"booth\""
+          },
+          "by": {
+            "type": "string",
+            "pattern": "^(id|label|data\\..+)$",
+            "description": "The Zone field to compare it with: id, label or data.<key>"
+          },
+          "category": {
+            "description": "Only Zones of this Zone Category",
+            "type": "string"
+          },
+          "levelId": {
+            "description": "Only Zones on this Level",
+            "type": "string"
+          },
+          "exact": {
+            "default": false,
+            "description": "Compare the keys exactly",
+            "type": "boolean"
+          },
+          "set": {
+            "description": "Zone field (label, category or data.<key>) → the record field to set it from, e.g. {\"data.externalId\": \"id\", \"data.exhibitor\": \"company\"}",
+            "type": "object",
+            "propertyNames": {
+              "type": "string",
+              "pattern": "^(label|category|data\\..+)$"
+            },
+            "additionalProperties": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "rows",
+          "key",
+          "by"
+        ],
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "calibrate",
+      "description": "Set the scale of the Source: two points in Source units (Figma points or image pixels, X right, Y down from the top-left corner) that are `distance` metres apart in reality, and the size of the whole Source in the same units. The Source then maps onto the plan with its bottom-left corner at the origin and Y up. Use a dimension shown on the Source; if there is none, ask the person for one. Geometry already drawn is not rescaled.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "p1": {
+            "type": "array",
+            "items": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "additionalItems": false,
+            "minItems": 2,
+            "maxItems": 2,
+            "description": "First point, in Source units"
+          },
+          "p2": {
+            "type": "array",
+            "items": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "additionalItems": false,
+            "minItems": 2,
+            "maxItems": 2,
+            "description": "Second point, in Source units"
+          },
+          "distance": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "description": "Real distance between them, in metres"
+          },
+          "size": {
+            "type": "array",
+            "items": [
+              {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              {
+                "type": "number",
+                "exclusiveMinimum": 0
+              }
+            ],
+            "additionalItems": false,
+            "minItems": 2,
+            "maxItems": 2,
+            "description": "Width and height of the Source frame or image, in Source units"
+          }
+        },
+        "required": [
+          "p1",
+          "p2",
+          "distance",
+          "size"
+        ],
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "source_to_plan",
+      "description": "Convert points from Source units to plan metres with the current calibration. Use it for every coordinate taken from the Source rather than converting by hand.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "points": {
+            "minItems": 1,
+            "type": "array",
+            "items": {
+              "type": "array",
+              "items": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "additionalItems": false,
+              "minItems": 2,
+              "maxItems": 2
+            },
+            "description": "Points in Source units"
+          }
+        },
+        "required": [
+          "points"
+        ],
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "attach_source",
+      "description": "Show an image of the Source (PNG or JPEG) as a locked, half-transparent Underlay under the Draft, placed by the calibration, so the reviewer sees the Draft over the original. Pass either a local file path or an https URL to download, such as the link the Figma MCP's get_screenshot returns (use it straight away: those links expire). For a Figma frame, take the whole frame at any resolution and pass the frame link as figmaUrl. Replaces an earlier Source image.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "description": "Path of the image file",
+            "type": "string"
+          },
+          "url": {
+            "description": "https URL of the image, to download",
+            "type": "string"
+          },
+          "figmaUrl": {
+            "description": "The Figma frame the image shows",
+            "type": "string"
+          }
+        },
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "flag",
+      "description": "Mark something on the Draft for the reviewer to check, with the reason: a guessed category or label, an unclear door, a Wall read from a faint line. Pass the id of an Element (Wall, Wall Node, Opening, Zone, Obstacle) or of the Level, for its Outline. Flag whatever you are not sure of; the reviewer works through the list. Flags on Elements later deleted are dropped. Pass one flag, or several in flags (all are added or, if one is wrong, none). The person sees them under To check in the Editor and clears each when done. Once the person has answered one, or you have fixed it, clear it with done, in a call of its own (all are cleared or, if one has no flag, none). Answers with the flags added, those cleared and how many there are; get_document shows them all.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "elementId": {
+            "description": "Id of the Element, or of the Level for its Outline",
+            "type": "string"
+          },
+          "reason": {
+            "description": "What to check and why, in one sentence",
+            "type": "string",
+            "minLength": 1
+          },
+          "sourceRef": {
+            "description": "Where it is in the Source, e.g. the Figma node id",
+            "type": "string"
+          },
+          "flags": {
+            "description": "Several flags at once, instead of elementId and reason",
+            "minItems": 1,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "elementId": {
+                  "type": "string"
+                },
+                "reason": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "sourceRef": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "elementId",
+                "reason"
+              ]
+            }
+          },
+          "done": {
+            "description": "Flags to clear: checked by the person, or fixed",
+            "minItems": 1,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "elementId": {
+                  "type": "string"
+                },
+                "reason": {
+                  "description": "Only the flag with this reason; all its flags if absent",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "elementId"
+              ]
+            }
+          }
+        },
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "render_preview",
+      "description": "Draw one Level of the Draft as a PNG to compare with the Source: Outline, Walls, Openings (dashed; emergency exits green), Zones with label and id, Obstacles with id, the Stops of stairs, lifts and ramps with their name, Objects as their footprint with a tick on the front (red when a Problem names them), and a grid. By default the Source image is drawn underneath, half transparent, on the Level it was attached to, so misplaced or missing Elements show as offsets. Plan Y points up, as on the Source.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "levelId": {
+            "description": "The Level to draw (default: the first, where the Source is)",
+            "type": "string"
+          },
+          "width": {
+            "default": 1200,
+            "description": "Width of the picture in pixels",
+            "type": "integer",
+            "minimum": 200,
+            "maximum": 4000
+          },
+          "overlaySource": {
+            "default": true,
+            "description": "Draw the attached Source image under the plan",
+            "type": "boolean"
+          },
+          "ids": {
+            "default": true,
+            "description": "Write Zone and Obstacle ids",
+            "type": "boolean"
+          }
+        },
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "frame_viewpoint",
+      "description": "Frame a camera for the 3D view: a Viewpoint looking at Zones (or at a point and the radius around it) from a compass bearing and a tilt, as far away as it takes for them to fill the view, as the 3D view frames a Level. Returns the Viewpoint and the viewpoint.add Command that puts it last in the tour; nothing changes until you apply it.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "levelId": {
+            "type": "string"
+          },
+          "zoneIds": {
+            "description": "The Zones to show",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "point": {
+            "description": "Or a plan point to look at, metres",
+            "type": "array",
+            "items": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "additionalItems": false,
+            "minItems": 2,
+            "maxItems": 2
+          },
+          "radius": {
+            "description": "Metres around the point to keep in view (default 5)",
+            "type": "number"
+          },
+          "bearing": {
+            "type": "number",
+            "description": "Degrees, where the camera looks towards: 0 north, 90 east"
+          },
+          "tilt": {
+            "type": "number",
+            "description": "Degrees from looking straight down (0) to almost level (at most 87)"
+          },
+          "aspect": {
+            "description": "Width for height of the view it will show in (default 1.5)",
+            "type": "number"
+          },
+          "name": {
+            "description": "Shown in the Editor, e.g. \"Entrance\"",
+            "type": "string"
+          }
+        },
+        "required": [
+          "levelId",
+          "bearing",
+          "tilt"
+        ],
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "furnish_zone",
+      "description": "Fill one Zone with Objects (furniture and pot plants) by the same fixed rules as the Editor's Furnish button: what its Category gets (desks for open-space, a table and chairs for meeting-room, shelves for a shop, tables for dining, a counter for a booth, plants for corridors), rows along its longest side, walkways and doors kept clear, nothing that would be a Problem. Applies it as one undo step and returns what was added with the Diagnostics; with dryRun, only says what it would add. A Zone that already holds Objects is refused until the person agrees to replace them (replace: true); Zones inside it keep theirs. Not for a Restricted Zone or a Category without a rule. Check the result with render_preview. To furnish many Zones, such as every stand of a hall, pass them all in zoneIds: one call and one undo step; a Zone it cannot furnish is skipped with the reason, and each runs along its longest side. When the answer has ask, put that question to the person before going on.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "levelId": {
+            "type": "string"
+          },
+          "zoneId": {
+            "description": "The Zone to furnish",
+            "type": "string"
+          },
+          "zoneIds": {
+            "description": "Several Zones to furnish at once, instead of zoneId",
+            "minItems": 1,
+            "maxItems": 300,
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "side": {
+            "description": "Which side of the Zone's outline the rows run along: side i runs from point i to point i+1. Default: the longest side",
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "variant": {
+            "default": 0,
+            "description": "Another mix of the rule’s variants, as Shuffle gives; same number, same layout",
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "replace": {
+            "default": false,
+            "description": "Replace the Objects the Zone holds; only once the person agreed",
+            "type": "boolean"
+          },
+          "desks": {
+            "description": "An open space: desks in groups of four (the default) or in pairs and single desks, which seat more in a small room. Set it only when the person chose; an answer with ask says when to ask them",
+            "type": "string",
+            "enum": [
+              "groups",
+              "pairs"
+            ]
+          },
+          "dryRun": {
+            "default": false,
+            "description": "Only say what it would add",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "levelId"
+        ],
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "save_document",
+      "description": "Write the Draft folder for the reviewer: plan.json and the Source image under the name its Underlay refers to. Creates the folder if needed, anywhere this process may write, so use the folder the person named. Never replaces a plan unless overwrite is set. Report the folder path, the scale used and the Import Flags to the person when done.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "dir": {
+            "type": "string",
+            "description": "Folder to write the Draft into"
+          },
+          "overwrite": {
+            "default": false,
+            "description": "Replace a plan.json already in the folder",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "dir"
+        ],
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "save_geojson",
+      "description": "Write plan.geojson into a folder, for map and GIS tools such as QGIS or Mapbox: each Level's outline, Walls, Openings, Zones, Obstacles and Connection Stops as GeoJSON Features. Coordinates are longitude and latitude when the Document has a georeference (geo), and metres on the plan otherwise (coordinateSystem \"local\"); tell the person which, since a map shows a local file near 0°, 0°.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "dir": {
+            "type": "string",
+            "description": "Folder to write plan.geojson into"
+          },
+          "overwrite": {
+            "default": false,
+            "description": "Replace a plan.geojson already in the folder",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "dir"
+        ],
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "figma_extract",
+      "description": "Read a Figma frame through the REST API (needs FIGMA_TOKEN) and turn the layers named by the convention into Commands in metres: \"Outline\" or \"Floor\", \"Wall\", \"Door\", \"Entrance\", \"Passage\", \"Emergency exit\", \"Column\", \"Shaft\", \"Void\", \"Zone <label>\", \"Restricted <label>\", a Zone Category such as \"Booth A1\", and \"Dimension 60 m\" for the scale. Nothing is applied: check the Commands, apply them with apply_commands, then draw the skipped layers yourself from the screenshot. Calibrates from a Dimension layer when the Draft is not calibrated yet.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "description": "Link to the Figma frame, with its node-id"
+          }
+        },
+        "required": [
+          "url"
+        ],
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      }
+    }
+  ],
+  "serverInfo": {
+    "name": "areaform",
+    "version": "0.2.0"
+  },
+  "protocolVersion": null,
+  "instructions": "Builds a Draft of a Space from a design Source (a Figma frame or an image) for a person to review, and updates plans saved earlier from the person's own data.\n\nWork in this order:\n1. create_draft with the Space Kind (exhibition, office, store, warehouse, cafe, mall, storage, flat); ask if the Source doesn't make it clear.\n2. calibrate from a dimension shown on the Source. Never guess the scale: if the Source shows no known length, ask the person for one.\n3. attach_source with an image of the whole Source: a file path, or a URL such as the one the Figma MCP's get_screenshot returns.\n4. For a Figma frame, figma_extract first: it proposes Commands for layers named by the convention and lists the layers it skipped.\n5. apply_commands in batches; convert every Source point with source_to_plan. Fix what is rejected and look at the Diagnostics.\n6. render_preview and compare with the Source underneath; fix and repeat until they match.\n7. flag every Element you are unsure of, with the reason: a guessed category, an exit read from a coloured mark, an Outline traced from a shadow.\n8. save_document to the folder the person names, then report the folder, the scale used and the flags.\n\nTo update a plan saved earlier from the person's own data (an exhibitor list, a booking export):\n1. open_document with the plan's folder or plan.json.\n2. match_zones with the records, the record field that names each Zone and the Zone field to compare it with (label for booth numbers, data.<key> for an id stored earlier). Name in set what to copy onto the Zones; store the person's own id under a data key such as data.externalId, so the next update can match by it.\n3. Report what didn't match one to one (unmatched records, records naming several Zones, Zones named by several records, Zones no record names) and ask the person before guessing.\n4. apply_commands with the proposed Commands, then save_document back to the same folder with overwrite.\n\nTo make a camera tour for the 3D view (the Viewpoints of a Level, flown through in order):\n1. For each view the person asks for (\"the entrance from outside, then the café, then the whole hall from above\"), frame_viewpoint with the Zones or the point to show, the compass bearing the camera looks towards and the tilt from straight down; it returns the Viewpoint and its viewpoint.add Command.\n2. apply_commands with those Commands, in tour order. Name each one as the person would.\n3. render_preview: each camera shows as a numbered mark with a wedge towards a crossed target. Check the order and the directions, then save_document.\n\nTo furnish a plan (furniture and pot plants, for looks in 3D): furnish_zone, with all the Zones of a Level in one call (zoneIds), for the Zones the person names or every Zone whose Category has a rule; ask before replacing Objects already there. render_preview, then save_document.\n\nThe Draft lives only in this server process: save it before ending.",
+  "durationMs": 11431,
+  "stderr": ""
+}
