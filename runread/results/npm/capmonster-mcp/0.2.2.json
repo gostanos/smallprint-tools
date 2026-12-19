@@ -1,0 +1,229 @@
+{
+  "format": "smallprint-runread/1",
+  "registry": "npm",
+  "name": "capmonster-mcp",
+  "version": "0.2.2",
+  "integrity": {
+    "dist": "sha512-F50T5YeYxfYrMlz9Nv9sdJ6uFlDGZeP+lnwh0NIlri/YL6qfFjPVQu6m4SPf4rb4jl54tQSAP/g5jl97yf+CKA==",
+    "installed": "sha512-F50T5YeYxfYrMlz9Nv9sdJ6uFlDGZeP+lnwh0NIlri/YL6qfFjPVQu6m4SPf4rb4jl54tQSAP/g5jl97yf+CKA=="
+  },
+  "bin": "node_modules/capmonster-mcp/dist/server.js",
+  "main": "dist/server.js",
+  "resolved": {
+    "zod": "3.25.76",
+    "sdk": "1.32.3",
+    "ajv": "8.20.0",
+    "typebox": null
+  },
+  "installScriptsRan": false,
+  "envNames": [],
+  "args": [],
+  "run": {
+    "host": "es-backend",
+    "container": "podman",
+    "image": "docker.io/library/node:22-bookworm-slim",
+    "node": "v22.24.0",
+    "sdk": "1.32.1",
+    "at": "2026-12-18T12:32:57.658Z"
+  },
+  "status": "tools",
+  "tools": [
+    {
+      "name": "get_skill",
+      "description": "Return the CapMonster skill: the step-by-step procedure for analyzing a\ncaptcha-protected page and solving it with this server.\n\nRead it before the first captcha task. Without arguments it returns the core\nprocedure; the core says when to load each section (get_skill with section=...).\nsection=\"all\" returns everything in one text. The same texts are the MCP resources\nskill://capmonster-mcp/SKILL.md and skill://capmonster-mcp/<section>.md; use this tool if your client\ncannot read resources. Needs no API key.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "section": {
+            "type": "string",
+            "description": "Empty: the core procedure. One of proxies, markers, extraction, injection, code: that section. 'all': the core and every section in one text."
+          }
+        },
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "get_actual_user_agent",
+      "description": "Fetch a current, real-world (Windows) User-Agent string from CapMonster's\nUA service.\n\nUse ONE User-Agent as a single fingerprint thread across the whole solve —\nthey must all match or the solved token is likely to be rejected:\n\n  1. set it as the patchright browser context's UA (browser-launch flag /\n     device emulation), so the page is loaded with it;\n  2. pass the SAME string as the `userAgent` field of any CapMonster task\n     that accepts one (reCAPTCHA, Turnstile/Cloudflare, FunCaptcha, AWS WAF,\n     DataDome, Imperva, Yidun, TenDI, …);\n  3. when the solution comes back with its own `userAgent` (or\n     `headers[\"User-Agent\"]`), the token is bound to THAT value — reuse it\n     for the injection and any follow-up requests instead of your original.\n\nCapMonster requires a current Windows-OS UA; a stale/invalid one fails with\nERROR_WRONG_USERAGENT, so re-fetch here rather than reusing an old one.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "create_task",
+      "description": "Submit a captcha task; returns taskId. Poll with get_task_result.\n\ntask must include 'type' and all required fields. Always look up\nrequired params at https://docs.capmonster.cloud/docs/captchas/ —\ndo not rely on training data.\n\nFor a task holding one or more large base64 blobs (ComplexImageTask with\nseveral images, htmlPageBase64 for Cloudflare cf_clearance/wait_room, or\nany other opaque field/combined payload too big to type safely) pass\n`task_file` instead of `task`: the path to a JSON file, on this machine's\nfilesystem, containing the exact task object. Write that file with a\nscript or a browser-side save (never by hand-typing a long base64 literal\ninto this tool call's own arguments — a single dropped/unclosed quote in\na multi-KB string silently merges what should be separate array elements\ninto one, which is why this exists: a 9-image ComplexImageTask sent\ninline this way became \"Image count: 1, but the task supports: 9\" even\nthough the array had 9 entries when written). Provide exactly one of\n`task` or `task_file`.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "task": {
+            "type": "object",
+            "additionalProperties": {}
+          },
+          "task_file": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "get_task_result",
+      "description": "Fetch a task result ONCE (a single poll).\n\nPrefer `get_task_result_wait`, which polls for you. Use this only if you\nwant to drive the poll loop yourself.\n\nReturns a dict:\n  - while solving:  {\"status\": \"processing\", ...} — retry after 2-3 s.\n    Poll no faster than once per 2 s (max 120 polls per task), and fetch\n    the result promptly: the task is stored for only ~5 min before it\n    expires with ERROR_NO_SUCH_CAPCHA_ID.\n  - when ready:     {\"status\": \"ready\", \"solution\": {...}, \"cost\": ..., ...}\n\nThe `solution` object is CapMonster's raw solution, returned verbatim — its\nshape differs per captcha type. Extract fields by the shape documented for\nthat type (get_docs), e.g. `gRecaptchaResponse`/`token` for\nreCAPTCHA/Turnstile, nested `domains[host].cookies.*` for DataDome/Imperva,\n`data.randstr` + `data.ticket` for TenDI, etc.\n\nIMPORTANT: several types return a `userAgent` (or `headers[\"User-Agent\"]`)\ninside the solution — the solved token is bound to it, so reuse that exact\nUA in the browser / subsequent requests when injecting (Cloudflare\nChallenge, FunCaptcha, AWS WAF, Binance, TenDI, Basilisk).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "task_id"
+        ],
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "get_task_result_wait",
+      "description": "Poll a task to completion and return its solution (the usual way to\ncollect a result after create_task).\n\nBlocks, polling /getTaskResult every `poll_interval_seconds` until the task\nis ready or `timeout_seconds` elapses. This respects CapMonster's limits for\nyou — the interval is clamped to a minimum of 2 s (the API rejects faster\npolling with ERROR_TOO_MUCH_REQUESTS) and the number of polls is capped at\n120 per task.\n\nReturns the same ready dict as get_task_result:\n  {\"status\": \"ready\", \"solution\": {...}, \"cost\": ..., ...}\nThe `solution` is CapMonster's raw solution, verbatim — its shape differs\nper captcha type (see get_task_result / get_docs).\n\nIMPORTANT: several types return a `userAgent` (or `headers[\"User-Agent\"]`)\ninside the solution — the token is bound to it, so reuse that exact UA when\ninjecting (Cloudflare Challenge, FunCaptcha, AWS WAF, Binance, TenDI,\nBasilisk).\n\nRaises an error on solve error (e.g. ERROR_RECAPTCHA_TIMEOUT — often a slow\nproxy) or if the task is still processing when `timeout_seconds` is reached\n(increase the timeout, or check the proxy/params and re-create the task).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "number"
+          },
+          "timeout_seconds": {
+            "type": "number"
+          },
+          "poll_interval_seconds": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "task_id"
+        ],
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "get_balance",
+      "description": "Get CapMonster account balance.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "get_supported_tasks",
+      "description": "List captcha task types supported by CapMonster, sourced from the OpenAPI spec.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "get_task_parameters",
+      "description": "Return the parameters for a CapMonster task type, from the live OpenAPI spec.\n\nUse after get_supported_tasks() to look up what fields a task needs.\nPass either a top-level type name (e.g. 'RecaptchaV2Task', 'TurnstileTask')\nor a CustomTask class name (e.g. 'DataDome', 'altcha', 'HUNT').\n\nReturns:\n  - all_parameters: every field with its type/description (nested objects\n    like `metadata` are expanded).\n  - required: the fields the spec marks required.\n  - description: the type's own spec note. READ IT — for several types it is\n    where the spec records that the type has mutually-exclusive VARIANTS and\n    which fields each needs (e.g. Turnstile's `cloudflareTaskType`, AWS WAF's\n    challenge/captcha/cookie option-sets). The flat `required` list CANNOT\n    express those variants, so it under-reports what a given variant needs.\n  - solution: the name of the solution schema this type returns.\n\n⚠️ The flat field list is a starting point, not the whole contract. When\n`description` mentions variants/options/modes — or whenever you are unsure —\nconfirm the exact per-variant field set and the solution shape against the\nworked examples via get_docs before building the task.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "task_type": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_type"
+        ],
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "get_docs",
+      "description": "Fetch a CapMonster documentation page by its URL and return its text.\n\nUse this to read a captcha type's docs (exact task parameters, how to extract\nthem from a live page, and worked createTask/getTaskResult examples). Pick the\nURL from the llms.txt index (https://docs.capmonster.cloud/llms.txt) — it lists\nevery doc page. Also accepts llms-full.txt and the OpenAPI spec URL.\n\nOnly URLs on docs.capmonster.cloud or api.capmonster.cloud are allowed.\n\nJumping to a section (preferred on big pages — avoids paging by hand):\n  - Pass `section=\"<heading>\"` to return just that `##`/`###` section (from its\n    heading down to the next same-or-higher-level heading). Matching is\n    case-insensitive and substring-based, so `section=\"Examples of solving\"`\n    or even `section=\"examples\"` works. Great for going straight to\n    \"Create task\", \"Get task result\", or \"Examples of solving …\".\n  - When a page is returned in chunks, the first chunk is prefixed with a\n    section outline (each heading and the exact `section=\"…\"` to jump to it),\n    so you can pick the section you need in one follow-up call.\n\nPaging (when you want the raw text, no section):\n  Pages that don't fit in `limit` characters are returned one chunk at a time,\n  starting at `offset`. The chunk is prefixed with a header showing the range,\n  the total length, and (if there's more) the `offset` to pass on the next\n  call — keep calling with that offset until the header says end of document.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string"
+          },
+          "offset": {
+            "type": "number"
+          },
+          "limit": {
+            "type": "number"
+          },
+          "section": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "url"
+        ],
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "openWorldHint": true
+      }
+    }
+  ],
+  "serverInfo": {
+    "name": "capmonster-mcp",
+    "version": "0.2.2"
+  },
+  "protocolVersion": null,
+  "instructions": "Before your first captcha task, read the CapMonster skill: MCP resource skill://capmonster-mcp/SKILL.md (or call the get_skill tool if your client cannot read resources) and follow its steps for your path (it says which).\nWhen the solve has to end up in the user's code, use the official CapMonster SDK for the project's language (skill Step 9), not hand-written REST calls; use REST only if the SDK does not fit the project's stack, and tell the user why.\nSet the API key in the CAPMONSTER_API_KEY environment variable; never put it in code, page scripts or a frontend.\nUse one User-Agent for the whole flow: get the current one with `get_actual_user_agent` (in code: GET https://capmonster.cloud/api/useragent/actual), set it on your HTTP session or browser before the first request (HTTP libraries send their own User-Agent unless you do), so the page load and the submit carry it, and also pass it as `userAgent` in the task where the type accepts it. If the solution returns its own `userAgent`, use that value for every request that uses the token (normally it is the same one). If the user has their own browser or session, use their User-Agent instead. Never invent one.\nRe-extract one-time page parameters (tokens, nonces and other values that change per load) from the live page for every new task; never reuse them from an earlier task.",
+  "durationMs": 6491,
+  "stderr": ""
+}
