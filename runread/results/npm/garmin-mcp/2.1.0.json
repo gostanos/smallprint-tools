@@ -1,0 +1,1138 @@
+{
+  "format": "smallprint-runread/1",
+  "registry": "npm",
+  "name": "garmin-mcp",
+  "version": "2.1.0",
+  "integrity": {
+    "dist": "sha512-bI4A9gg0/nZjHOSMlP+e3H1O0nqoi9f51Xjpp+RqRNFFxom/7I1h89EakFOGhygywyBJ3AOplNye7MfLnBUU3A==",
+    "installed": "sha512-bI4A9gg0/nZjHOSMlP+e3H1O0nqoi9f51Xjpp+RqRNFFxom/7I1h89EakFOGhygywyBJ3AOplNye7MfLnBUU3A=="
+  },
+  "bin": "node_modules/garmin-mcp/dist/stdio.js",
+  "main": null,
+  "resolved": {
+    "zod": "4.6.7",
+    "sdk": null,
+    "ajv": null,
+    "typebox": null
+  },
+  "installScriptsRan": false,
+  "envNames": [
+    "GARMIN_API_KEY"
+  ],
+  "args": [],
+  "run": {
+    "host": "smallprint-beelink",
+    "container": "podman",
+    "image": "docker.io/library/node:22-bookworm-slim",
+    "node": "v24.24.0",
+    "sdk": "1.32.1",
+    "at": "2026-12-24T12:15:00.099Z"
+  },
+  "status": "tools",
+  "tools": [
+    {
+      "name": "get_readiness",
+      "description": "Best first call for 'how recovered am I', 'should I train hard today', 'how did I sleep last night'. One compact object: that night's sleep (score, stages, HR, respiration), HRV vs baseline and status, resting HR, Body Battery, each compared with the user's previous 7 days; training load (last 7 days vs 28-day weekly average); the latest VO2 max from the last 30 days, if any (running/walking first, else cycling); and activities from the last 3 days. Sleep is filed under the date the user woke up, so use 'today' for last night.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "date": {
+            "default": "today",
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+              },
+              {
+                "type": "string",
+                "enum": [
+                  "today",
+                  "yesterday"
+                ]
+              }
+            ],
+            "description": "YYYY-MM-DD, or 'today' / 'yesterday' (resolved in the user's Garmin time zone)."
+          }
+        }
+      },
+      "annotations": {
+        "title": "Readiness snapshot",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "summarize_wellness",
+      "description": "Best tool for wellness trends over weeks or months ('has my sleep improved', 'resting HR trend this year', 'stress lately'). Returns per-period averages only: steps, resting HR, stress, Body Battery high/low, intensity minutes (totals), respiration, sleep hours/deep/REM/score, overnight HRV, with min-max ranges for key metrics and day counts where data is missing. Add 'vo2max' to include for average VO2 max and readings per period (running/walking and cycling separately); for VO2 max on its own, or beyond a year, use get_fitness. group_by='weekday' answers 'which days do I sleep worst / most stressed'. Range up to 366 days; fetches and aggregates in the server.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "period": {
+            "description": "Named period resolved in the user's time zone (weeks start Monday). Use instead of start_date/end_date.",
+            "type": "string",
+            "enum": [
+              "today",
+              "yesterday",
+              "last_7_days",
+              "last_28_days",
+              "last_30_days",
+              "last_90_days",
+              "last_180_days",
+              "last_365_days",
+              "this_week",
+              "last_week",
+              "this_month",
+              "last_month",
+              "this_year",
+              "last_year"
+            ]
+          },
+          "start_date": {
+            "description": "First day, YYYY-MM-DD, inclusive. Required unless period is given.",
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "end_date": {
+            "description": "Last day, YYYY-MM-DD, inclusive. Defaults to today.",
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "group_by": {
+            "default": "month",
+            "type": "string",
+            "enum": [
+              "week",
+              "month",
+              "weekday",
+              "total"
+            ]
+          },
+          "include": {
+            "default": [
+              "daily",
+              "sleep",
+              "hrv"
+            ],
+            "description": "Data sources to include. Drop ones the question doesn't need for a faster answer. vo2max is not included by default.",
+            "minItems": 1,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "daily",
+                "sleep",
+                "hrv",
+                "vo2max"
+              ]
+            }
+          }
+        }
+      },
+      "annotations": {
+        "title": "Summarize wellness trends",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "get_wellness_days",
+      "description": "Day-by-day wellness data over a range, one set of rows per metric asked for (up to 4 per call). Metrics:\n- daily: one flat row per day: steps, distance, floors, calories, resting/min/max HR, intensity minutes, stress, Body Battery, respiration, SpO2, hydration.\n- sleep: one row per night, filed under the date the user woke up: start_local/end_local; hours of sleep, deep, light, REM, awake and naps; sleep score with quality and factor ratings; average HR, stress and respiration; SpO2; sleep need vs baseline with what drove it; Garmin's insights.\n- hrv: per night, overnight HRV average, 5-minute high, 7-day average, baseline band and status.\n- body_battery: Garmin's 0-100 energy estimate per day: charged, drained, highest and lowest; about 6 key readings a day and the events that moved it, in local time; Garmin's end-of-day feedback.\n- stress: per day, overallStressLevel (Garmin's 0-100 score) and high/medium/low/rest durations in seconds.\n- steps: per day, totalSteps, totalDistance (metres) and stepGoal.\n- hydration: water intake the user logged; usually empty, since Garmin records only what's logged (daily has hydration_ml too).\n- wellness_activities: Garmin's all-day movement records, kept apart from recorded workouts; often empty.\nUp to 92 days per call: pass a period or start_date/end_date. detail='full' returns Garmin's raw records for daily, sleep and body_battery. One metric failing doesn't fail the call: it's listed in unavailable. For one night or intraday readings use get_wellness_detail; for averages over weeks or months use summarize_wellness; for VO2 max use get_fitness.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "period": {
+            "description": "Named period resolved in the user's time zone (weeks start Monday). Use instead of start_date/end_date.",
+            "type": "string",
+            "enum": [
+              "today",
+              "yesterday",
+              "last_7_days",
+              "last_28_days",
+              "last_30_days",
+              "last_90_days",
+              "last_180_days",
+              "last_365_days",
+              "this_week",
+              "last_week",
+              "this_month",
+              "last_month",
+              "this_year",
+              "last_year"
+            ]
+          },
+          "start_date": {
+            "description": "First day, YYYY-MM-DD, inclusive. Required unless period is given.",
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "end_date": {
+            "description": "Last day, YYYY-MM-DD, inclusive. Defaults to start_date. Max span 92 days.",
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "metrics": {
+            "minItems": 1,
+            "maxItems": 4,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "daily",
+                "sleep",
+                "hrv",
+                "body_battery",
+                "stress",
+                "steps",
+                "hydration",
+                "wellness_activities"
+              ]
+            },
+            "description": "Which metrics to return, 1 to 4."
+          },
+          "detail": {
+            "default": "compact",
+            "description": "compact (default) keeps the meaningful fields in readable units; full returns Garmin's raw payload.",
+            "type": "string",
+            "enum": [
+              "compact",
+              "full"
+            ]
+          }
+        },
+        "required": [
+          "metrics"
+        ]
+      },
+      "annotations": {
+        "title": "Wellness day by day",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "get_wellness_detail",
+      "description": "One day's wellness detail for one metric:\n- sleep: that night's sleep, same compact shape as get_wellness_days' sleep rows. Sleep is filed under the date the user woke up, so use 'today' for last night.\n- hrv: the night's HRV summary plus individual readings, times in local 'YYYY-MM-DD HH:MM'.\n- heart_rate: resting, min, max, 7-day resting average and hourly min/avg/max in local time; give from/to (local HH:MM) to also get every ~2-minute reading in that window, e.g. overnight or around a workout.\n- spo2: average, lowest, sleep average, 7-day average and hourly averages, local times.\n- nutrition: the food log: nutrition goals, calories and nutrients consumed, and per-meal breakdown.\n- menstrual_cycle: cycle tracking as of the date, in two parts as Garmin sends them: summary and dayView (with anything logged). Empty unless the user tracks their cycle in Garmin Connect.\ndetail='full' returns Garmin's raw payload for sleep, heart_rate (every reading, large) and spo2 (every reading and altitude data). For several days use get_wellness_days; for 'how am I today' use get_readiness.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+              },
+              {
+                "type": "string",
+                "enum": [
+                  "today",
+                  "yesterday"
+                ]
+              }
+            ],
+            "description": "YYYY-MM-DD, or 'today' / 'yesterday' (resolved in the user's Garmin time zone)."
+          },
+          "metric": {
+            "type": "string",
+            "enum": [
+              "sleep",
+              "hrv",
+              "heart_rate",
+              "spo2",
+              "nutrition",
+              "menstrual_cycle"
+            ]
+          },
+          "from": {
+            "description": "heart_rate only: start of a full-resolution window, local HH:MM. Defaults to 00:00 when only 'to' is given.",
+            "type": "string",
+            "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+          },
+          "to": {
+            "description": "heart_rate only: end of the window, local HH:MM, inclusive. Defaults to 23:59 when only 'from' is given.",
+            "type": "string",
+            "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+          },
+          "detail": {
+            "default": "compact",
+            "description": "compact (default) keeps the meaningful fields in readable units; full returns Garmin's raw payload.",
+            "type": "string",
+            "enum": [
+              "compact",
+              "full"
+            ]
+          }
+        },
+        "required": [
+          "date",
+          "metric"
+        ]
+      },
+      "annotations": {
+        "title": "Wellness detail (one day)",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "get_profile",
+      "description": "User profile settings (units, measurement system, birth year, etc.) and heart-rate zones. Useful context before interpreting training data.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      },
+      "annotations": {
+        "title": "Profile and HR zones",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "get_fitness",
+      "description": "Best tool for 'is my VO2 max going up', 'my cycling VO2 max', 'what's my fitness level' or 'my fitness age'. Garmin's daily VO2 max in two series: generic, from running and walking, and cycling, from rides with heart rate and power. For each: latest (value is Garmin's precise figure, garmin_value the whole number Connect shows, and source, the sport it came from), first value in the range, change, min and max with dates, readings count, and a series (every reading up to 31 days, weekly averages up to a year, monthly beyond). Plus fitness_age as of the end date: fitness and chronological age, resting HR, vigorous days and minutes per week, BMI, and which components are stale. VO2 max only updates after qualifying activities, so gaps between readings are normal; values are Garmin's estimates. Defaults to the last 365 days; range up to 3653 days (10 years), since history can go back to 2019.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "period": {
+            "description": "Named period resolved in the user's time zone (weeks start Monday). Use instead of start_date/end_date.",
+            "type": "string",
+            "enum": [
+              "today",
+              "yesterday",
+              "last_7_days",
+              "last_28_days",
+              "last_30_days",
+              "last_90_days",
+              "last_180_days",
+              "last_365_days",
+              "this_week",
+              "last_week",
+              "this_month",
+              "last_month",
+              "this_year",
+              "last_year"
+            ]
+          },
+          "start_date": {
+            "description": "First day, YYYY-MM-DD, inclusive. Defaults to 365 days ago.",
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "end_date": {
+            "description": "Last day, YYYY-MM-DD, inclusive. Defaults to today.",
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "sport": {
+            "default": "all",
+            "description": "Which VO2 max series: running is Garmin's generic series (from running and walking), cycling the cycling one, all both.",
+            "type": "string",
+            "enum": [
+              "all",
+              "running",
+              "cycling"
+            ]
+          },
+          "detail": {
+            "default": "compact",
+            "description": "compact (default) keeps the meaningful fields in readable units; full returns Garmin's raw payload.",
+            "type": "string",
+            "enum": [
+              "compact",
+              "full"
+            ]
+          }
+        }
+      },
+      "annotations": {
+        "title": "VO2 max and fitness age",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "get_weight",
+      "description": "Weight and body composition measurements over a range, from a Garmin smart scale or entered manually in Garmin Connect, plus the weight goal in effect, as { measurements, goal }, returned as Garmin sends them: weights are in grams (74000 = 74 kg); date is the local measurement time, 'YYYY-MM-DD HH:MM'. measurements is often empty, since it needs a smart scale or manual entries. When nothing was recorded in the range, it holds only previousDateWeight, the last measurement before it: check its calendarDate before treating it as current. goal (with its goal range) is left out when no weight goal is set, which is common. Up to 92 days per call: pass a period (e.g. last_7_days, last_30_days, this_month) or start_date/end_date. For longer histories, make several calls.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "period": {
+            "description": "Named period resolved in the user's time zone (weeks start Monday). Use instead of start_date/end_date.",
+            "type": "string",
+            "enum": [
+              "today",
+              "yesterday",
+              "last_7_days",
+              "last_28_days",
+              "last_30_days",
+              "last_90_days",
+              "last_180_days",
+              "last_365_days",
+              "this_week",
+              "last_week",
+              "this_month",
+              "last_month",
+              "this_year",
+              "last_year"
+            ]
+          },
+          "start_date": {
+            "description": "First day, YYYY-MM-DD, inclusive. Required unless period is given.",
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "end_date": {
+            "description": "Last day, YYYY-MM-DD, inclusive. Defaults to start_date. Max span 92 days.",
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          }
+        }
+      },
+      "annotations": {
+        "title": "Weight and weight goal",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "search_activities",
+      "description": "List individual recorded activities (runs, rides, swims, strength, etc.) with the activity_id needed for get_activity and get_activity_analysis. For totals, averages or trends over weeks/months, use summarize_activities instead: it is far smaller. Default detail='compact' returns key stats only (startTimeLocal as local 'YYYY-MM-DD HH:MM', distance m, duration/movingDuration s, averageSpeed/maxSpeed m/s, HR, elevation, calories, cadence, power, training effect). Use detail='full' only when a field you need is missing, and with a small limit. Sport-specific extras such as golf scorecards, shot data or dive logs are NOT available.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "period": {
+            "description": "Named period resolved in the user's time zone (weeks start Monday). Use instead of start_date/end_date.",
+            "type": "string",
+            "enum": [
+              "today",
+              "yesterday",
+              "last_7_days",
+              "last_28_days",
+              "last_30_days",
+              "last_90_days",
+              "last_180_days",
+              "last_365_days",
+              "this_week",
+              "last_week",
+              "this_month",
+              "last_month",
+              "this_year",
+              "last_year"
+            ]
+          },
+          "start_date": {
+            "description": "Only activities on/after this date.",
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "end_date": {
+            "description": "Only activities on/before this date.",
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "activity_type": {
+            "description": "Any Garmin activity type key: a parent such as running, cycling, swimming, walking, hiking, fitness_equipment, racket_sports or water_sports, or a narrower sport such as golf, tennis, rowing or open_water_swimming (searched as that subtype). An unknown key gets an error naming the closest valid keys.",
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_]+$"
+          },
+          "activity_subtype": {
+            "description": "Any Garmin activity subtype key, e.g. trail_running, road_biking, strength_training. Works without activity_type.",
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_]+$"
+          },
+          "event_type": {
+            "description": "Only activities tagged with this event type, e.g. race.",
+            "type": "string",
+            "enum": [
+              "race",
+              "training",
+              "recreation",
+              "fitness",
+              "specialEvent",
+              "uncategorized"
+            ]
+          },
+          "min_distance_m": {
+            "description": "Minimum distance in metres.",
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "max_distance_m": {
+            "description": "Maximum distance in metres.",
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "name_contains": {
+            "description": "Text the activity name contains (case-insensitive), e.g. 'parkrun' or 'tempo'.",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "min_duration_min": {
+            "description": "Minimum duration in minutes.",
+            "type": "number",
+            "minimum": 0
+          },
+          "max_duration_min": {
+            "description": "Maximum duration in minutes.",
+            "type": "number",
+            "minimum": 0
+          },
+          "min_elevation_gain_m": {
+            "description": "Minimum elevation gain in metres.",
+            "type": "number",
+            "minimum": 0
+          },
+          "max_elevation_gain_m": {
+            "description": "Maximum elevation gain in metres.",
+            "type": "number",
+            "minimum": 0
+          },
+          "exclude_children": {
+            "description": "Hide the legs of multisport activities (e.g. a triathlon's swim/bike/run), keeping the parent.",
+            "type": "boolean"
+          },
+          "area": {
+            "description": "Only activities that started inside this latitude/longitude box (decimal degrees).",
+            "type": "object",
+            "properties": {
+              "north": {
+                "type": "number",
+                "minimum": -90,
+                "maximum": 90
+              },
+              "south": {
+                "type": "number",
+                "minimum": -90,
+                "maximum": 90
+              },
+              "west": {
+                "type": "number",
+                "minimum": -180,
+                "maximum": 180
+              },
+              "east": {
+                "type": "number",
+                "minimum": -180,
+                "maximum": 180
+              }
+            },
+            "required": [
+              "north",
+              "south",
+              "west",
+              "east"
+            ]
+          },
+          "sort_by": {
+            "default": "startLocal",
+            "description": "Sort field. Use distance or averageSpeed to find longest or fastest.",
+            "type": "string",
+            "enum": [
+              "startLocal",
+              "distance",
+              "duration",
+              "averageSpeed",
+              "elevationGain"
+            ]
+          },
+          "sort_order": {
+            "default": "desc",
+            "type": "string",
+            "enum": [
+              "desc",
+              "asc"
+            ]
+          },
+          "detail": {
+            "default": "compact",
+            "type": "string",
+            "enum": [
+              "compact",
+              "full"
+            ]
+          },
+          "limit": {
+            "default": 20,
+            "description": "Max results (1-100).",
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "start": {
+            "default": 0,
+            "description": "Offset for paging.",
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          }
+        }
+      },
+      "annotations": {
+        "title": "Search activities",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "summarize_activities",
+      "description": "Best tool for activity totals and trends (e.g. 'how far did I run each month', 'has my pace improved'). Fetches every matching activity in the range and returns only aggregates per period and type: count, distance (km and mi), moving time, elevation, longest, average speed and pace (distance-weighted), fastest average pace, average HR, training load, and time in HR zones 1-5 (minutes and %, for zone 2 / 80-20 questions). With group_by 'week' or 'month' it also returns load_trend: load per period, % change vs the previous period, and the acute:chronic ratio at the end of each, with flags for a ratio above 1.3 or a rise over 30%. Use group_by='week' for 'am I building too fast / ramping up too quickly', and for 'compare this block with my last one' (e.g. last_90_days by week, or two ranges). Range up to 366 days.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "period": {
+            "description": "Named period resolved in the user's time zone (weeks start Monday). Use instead of start_date/end_date.",
+            "type": "string",
+            "enum": [
+              "today",
+              "yesterday",
+              "last_7_days",
+              "last_28_days",
+              "last_30_days",
+              "last_90_days",
+              "last_180_days",
+              "last_365_days",
+              "this_week",
+              "last_week",
+              "this_month",
+              "last_month",
+              "this_year",
+              "last_year"
+            ]
+          },
+          "start_date": {
+            "description": "First day, YYYY-MM-DD, inclusive. Required unless period is given.",
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "end_date": {
+            "description": "Last day, YYYY-MM-DD, inclusive. Defaults to today.",
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "activity_type": {
+            "description": "Any Garmin activity type key: a parent such as running, cycling, swimming, walking, hiking, fitness_equipment, racket_sports or water_sports, or a narrower sport such as golf, tennis, rowing or open_water_swimming (searched as that subtype). An unknown key gets an error naming the closest valid keys.",
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_]+$"
+          },
+          "activity_subtype": {
+            "description": "Any Garmin activity subtype key, e.g. trail_running, road_biking, strength_training. Works without activity_type.",
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_]+$"
+          },
+          "event_type": {
+            "description": "Only activities tagged with this event type, e.g. race.",
+            "type": "string",
+            "enum": [
+              "race",
+              "training",
+              "recreation",
+              "fitness",
+              "specialEvent",
+              "uncategorized"
+            ]
+          },
+          "min_distance_m": {
+            "description": "Minimum distance in metres.",
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "max_distance_m": {
+            "description": "Maximum distance in metres.",
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "name_contains": {
+            "description": "Text the activity name contains (case-insensitive), e.g. 'parkrun' or 'tempo'.",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "min_duration_min": {
+            "description": "Minimum duration in minutes.",
+            "type": "number",
+            "minimum": 0
+          },
+          "max_duration_min": {
+            "description": "Maximum duration in minutes.",
+            "type": "number",
+            "minimum": 0
+          },
+          "min_elevation_gain_m": {
+            "description": "Minimum elevation gain in metres.",
+            "type": "number",
+            "minimum": 0
+          },
+          "max_elevation_gain_m": {
+            "description": "Maximum elevation gain in metres.",
+            "type": "number",
+            "minimum": 0
+          },
+          "exclude_children": {
+            "description": "Hide the legs of multisport activities (e.g. a triathlon's swim/bike/run), keeping the parent.",
+            "type": "boolean"
+          },
+          "area": {
+            "description": "Only activities that started inside this latitude/longitude box (decimal degrees).",
+            "type": "object",
+            "properties": {
+              "north": {
+                "type": "number",
+                "minimum": -90,
+                "maximum": 90
+              },
+              "south": {
+                "type": "number",
+                "minimum": -90,
+                "maximum": 90
+              },
+              "west": {
+                "type": "number",
+                "minimum": -180,
+                "maximum": 180
+              },
+              "east": {
+                "type": "number",
+                "minimum": -180,
+                "maximum": 180
+              }
+            },
+            "required": [
+              "north",
+              "south",
+              "west",
+              "east"
+            ]
+          },
+          "group_by": {
+            "default": "month",
+            "type": "string",
+            "enum": [
+              "week",
+              "month",
+              "weekday",
+              "total"
+            ]
+          }
+        }
+      },
+      "annotations": {
+        "title": "Summarize activities",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "get_personal_bests",
+      "description": "Fastest 1 km, 1 mile, 5 km, 10 km, half and marathon across many activities, each with date, activity, pace, avg HR and the next two best efforts; plus race time estimates for 5 km to marathon from the last 90 days of the range: your actual time where you ran the distance, otherwise Riegel from the effort closest in distance. Use for 'what's my 5k PB', 'fastest half this year', 'what could I run a 10k in'. These are computed from the user's activity files (fastest continuous stretch within each run), NOT Garmin's official personal records, which the Personal API doesn't provide; estimates are estimates, not Garmin's race predictor. Analyses the newest 150 matching activities per call. The first call over a long range is slow (each activity's file is downloaded once, then cached). The result starts with complete. If complete is false (the fields are then named provisional_*), the bests are NOT final: call again with the same arguments (it continues from the cache) until complete is true, or tell the user the results are partial. Defaults to the last 365 days and running.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "period": {
+            "description": "Named period resolved in the user's time zone (weeks start Monday). Use instead of start_date/end_date.",
+            "type": "string",
+            "enum": [
+              "today",
+              "yesterday",
+              "last_7_days",
+              "last_28_days",
+              "last_30_days",
+              "last_90_days",
+              "last_180_days",
+              "last_365_days",
+              "this_week",
+              "last_week",
+              "this_month",
+              "last_month",
+              "this_year",
+              "last_year"
+            ]
+          },
+          "start_date": {
+            "description": "First day, YYYY-MM-DD, inclusive. Defaults to 365 days ago.",
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "end_date": {
+            "description": "Last day, YYYY-MM-DD, inclusive. Defaults to today.",
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "activity_type": {
+            "default": "running",
+            "description": "Parent type key, e.g. running (includes trail and treadmill), walking, hiking.",
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_]+$"
+          },
+          "distances": {
+            "description": "Distances to report. Defaults to all six.",
+            "minItems": 1,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "1 km",
+                "1 mile",
+                "5 km",
+                "10 km",
+                "half marathon",
+                "marathon"
+              ]
+            }
+          },
+          "unit": {
+            "description": "Pace unit. Defaults to the user's Garmin unit setting.",
+            "type": "string",
+            "enum": [
+              "km",
+              "mile"
+            ]
+          }
+        }
+      },
+      "annotations": {
+        "title": "Personal bests and race estimates",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "analyze_recovery_impact",
+      "description": "Does sleep, HRV or Body Battery relate to how the user runs? Pairs each run with the night before it (sleep score, hours slept, overnight HRV) and that morning's Body Battery, then compares runs after the best third of nights with runs after the worst third at the same heart rate: it fits the user's own speed-for-HR line across the runs and scores each run by how much faster or slower it was than expected for its HR, so easy and hard runs compare fairly. Returns each group's average HR and pace, the difference in s/km (or s/mi) at the same HR, and a correlation, called meaningful only at |r| >= 0.3 with 8+ runs per group. Warns when the groups' average HR differs by over 8 bpm (different kinds of runs). Races, runs under 20 minutes and manual entries are left out. Use for 'does poor sleep hurt my running', 'do I run better when my HRV is high'. Says when there's too little data to conclude; correlation, not proof. Defaults to the last 180 days and running; range up to 366 days.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "period": {
+            "description": "Named period resolved in the user's time zone (weeks start Monday). Use instead of start_date/end_date.",
+            "type": "string",
+            "enum": [
+              "today",
+              "yesterday",
+              "last_7_days",
+              "last_28_days",
+              "last_30_days",
+              "last_90_days",
+              "last_180_days",
+              "last_365_days",
+              "this_week",
+              "last_week",
+              "this_month",
+              "last_month",
+              "this_year",
+              "last_year"
+            ]
+          },
+          "start_date": {
+            "description": "First day, YYYY-MM-DD, inclusive. Defaults to 180 days ago.",
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "end_date": {
+            "description": "Last day, YYYY-MM-DD, inclusive. Defaults to today.",
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "activity_type": {
+            "default": "running",
+            "description": "Parent type key, e.g. running, cycling, walking.",
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_]+$"
+          },
+          "measure": {
+            "default": "all",
+            "description": "Recovery measure to compare by; 'all' does each. Pick one for a faster answer.",
+            "type": "string",
+            "enum": [
+              "sleep_score",
+              "sleep_hours",
+              "overnight_hrv",
+              "morning_body_battery",
+              "all"
+            ]
+          },
+          "unit": {
+            "description": "Pace unit. Defaults to the user's Garmin unit setting.",
+            "type": "string",
+            "enum": [
+              "km",
+              "mile"
+            ]
+          }
+        }
+      },
+      "annotations": {
+        "title": "Recovery vs running performance",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "analyze_cycle_impact",
+      "description": "How does the user's menstrual cycle relate to their sleep, HRV, resting HR, stress, Body Battery, training or performance? One call: finds each cycle from Garmin's cycle tracking, puts every day in a phase (menstrual, follicular, ovulatory = Garmin's fertile window, luteal), and for each factor returns per-phase mean, median and day count against the user's own overall average. consistency says in how many complete cycles luteal was higher or lower than follicular (the main signal of a real pattern); confidence is low under 3 cycles or 5 days in a phase, moderate for 3-5 cycles, good for 6+. Factors: hrv, resting_hr, sleep, stress, body_battery, activities (sessions, minutes, training load, steps per day), performance (pace at the same heart rate, as analyze_recovery_impact). Set factors to what the question asks about. Returns quickly with a note when no cycle data is found (cycle tracking must be on in Garmin Connect). Patterns only, never medical advice. Defaults to the last 180 days; range up to 366 days, but a long range with many factors may be shortened from the oldest end to stay within the request limit (a note says so). detail='full' adds the per-day table.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "period": {
+            "description": "Named period resolved in the user's time zone (weeks start Monday). Use instead of start_date/end_date.",
+            "type": "string",
+            "enum": [
+              "today",
+              "yesterday",
+              "last_7_days",
+              "last_28_days",
+              "last_30_days",
+              "last_90_days",
+              "last_180_days",
+              "last_365_days",
+              "this_week",
+              "last_week",
+              "this_month",
+              "last_month",
+              "this_year",
+              "last_year"
+            ]
+          },
+          "start_date": {
+            "description": "First day, YYYY-MM-DD, inclusive. Defaults to 180 days ago.",
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "end_date": {
+            "description": "Last day, YYYY-MM-DD, inclusive. Defaults to today.",
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "factors": {
+            "default": [
+              "hrv",
+              "resting_hr",
+              "sleep",
+              "stress",
+              "body_battery",
+              "activities"
+            ],
+            "description": "What to compare across phases. Defaults to all except performance. Pick only what's asked for a faster answer.",
+            "minItems": 1,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "hrv",
+                "resting_hr",
+                "sleep",
+                "stress",
+                "body_battery",
+                "activities",
+                "performance"
+              ]
+            }
+          },
+          "activity_type": {
+            "default": "running",
+            "description": "For performance: parent type key, e.g. running, cycling, walking.",
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_]+$"
+          },
+          "detail": {
+            "default": "compact",
+            "description": "compact (default) keeps the meaningful fields in readable units; full returns Garmin's raw payload.",
+            "type": "string",
+            "enum": [
+              "compact",
+              "full"
+            ]
+          }
+        }
+      },
+      "annotations": {
+        "title": "Menstrual cycle vs wellness and training",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "get_activity",
+      "description": "One activity in detail: distance, times, pace (per km and mile), speed, HR, cadence, running dynamics, power, training effect and load, temperature, RPE/feel, and split summaries (warm-up/active/cool-down totals, not per-km; use get_activity_analysis for km/mile splits and laps). Pass 2-5 IDs to compare them side by side ('compare my last two long runs', 'this race vs last year's'): returns { activities, unavailable }. include_workout adds the planned workout linked to each activity, if any: workoutName, sport and steps, each with intensity, durationType/durationValue (metres for DISTANCE) and a target (e.g. targetType SPEED with targetValueLow/High in m/s); one started from Garmin's daily suggested workouts may carry only a workoutPhrase (e.g. EASY_WEEK_LOAD_BASE). That is the plan; for how each rep went use get_activity_analysis (laps). detail='full' returns Garmin's raw record (200+ fields). Get IDs from search_activities.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "activity_ids": {
+            "minItems": 1,
+            "maxItems": 5,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^\\d+$"
+            },
+            "description": "1-5 Garmin activity IDs, from search_activities. One returns that activity; 2-5 compare them."
+          },
+          "include_workout": {
+            "default": false,
+            "description": "Also return the planned workout linked to each activity.",
+            "type": "boolean"
+          },
+          "detail": {
+            "default": "compact",
+            "description": "compact (default) keeps the meaningful fields in readable units; full returns Garmin's raw payload.",
+            "type": "string",
+            "enum": [
+              "compact",
+              "full"
+            ]
+          }
+        },
+        "required": [
+          "activity_ids"
+        ]
+      },
+      "annotations": {
+        "title": "Activity detail",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "get_activity_analysis",
+      "description": "Per-km or per-mile splits, the watch's laps / workout reps, best efforts, time in HR zones and first-vs-second-half drift and power for ONE recorded activity, computed from Garmin's original FIT file. Use for 'my km splits', 'did I negative split', 'fastest 5 km', 'how long in zone 2', 'did my HR drift', 'my 20 min power', 'what was my NP'. splits: one row per km/mile (time, pace or speed, HR, cadence, power, elevation), timer time so pauses don't count, final partial split labelled. laps: the watch's own laps with intensity (warmup/active/cooldown/rest) and trigger (manual, distance, ...). best_efforts: fastest continuous 1 km, 1 mile, 5 km, 10 km, half and marathon the activity is long enough for, with where each started. hr_zones: time in each HR zone, as the watch recorded it (matches Garmin Connect and summarize_activities). drift: first vs second half pace or speed, HR and aerobic decoupling. power: average, normalized (NP), best 5 s to 60 min, and for rides IF and TSS when ftp_watts is given. Get the ID from search_activities. Manual entries and GPX/TCX imports return a short 'unavailable' note.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "activity_id": {
+            "type": "string",
+            "pattern": "^\\d+$",
+            "description": "Garmin activity ID, from search_activities."
+          },
+          "include": {
+            "default": [
+              "splits",
+              "laps",
+              "best_efforts",
+              "hr_zones",
+              "drift",
+              "power"
+            ],
+            "description": "Sections to return. Drop ones the question doesn't need for a shorter answer.",
+            "minItems": 1,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "splits",
+                "laps",
+                "best_efforts",
+                "hr_zones",
+                "drift",
+                "power"
+              ]
+            }
+          },
+          "unit": {
+            "description": "Split length and pace unit. Defaults to the user's Garmin unit setting.",
+            "type": "string",
+            "enum": [
+              "km",
+              "mile"
+            ]
+          },
+          "ftp_watts": {
+            "description": "The user's cycling FTP, for IF and TSS. Only if they've given it; Garmin's API doesn't have it.",
+            "type": "integer",
+            "minimum": 30,
+            "maximum": 700
+          }
+        },
+        "required": [
+          "activity_id"
+        ]
+      },
+      "annotations": {
+        "title": "Activity analysis",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "get_strength_progress",
+      "description": "Strength training progress per exercise: sets, reps, max weight, volume and average load for each session, and the first-vs-last trend. Use for 'am I getting stronger', 'is my bench going up', 'top set over the last 8 weeks', 'how has my deadlift changed'. Pass detail='sets' for top sets, reps at a weight or estimated 1RM: it reads each session's file (slow the first time, then cached); if set_detail_complete is false, call again. Only sets logged on the watch or in Garmin Connect count. Planned workout targets are never included.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "exercise": {
+            "description": "Exercise in English, e.g. 'dumbbell bench press'; 'bench press' matches every variant. Omit for all: the top 5 are detailed.",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "weeks": {
+            "default": 8,
+            "description": "Weeks back from today.",
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 52
+          },
+          "unit": {
+            "description": "Defaults to the user's Garmin unit setting.",
+            "type": "string",
+            "enum": [
+              "kg",
+              "lb"
+            ]
+          },
+          "detail": {
+            "description": "'sets' adds individual sets, top set and estimated 1RM.",
+            "type": "string",
+            "enum": [
+              "sets"
+            ]
+          }
+        }
+      },
+      "annotations": {
+        "title": "Strength progress",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      }
+    }
+  ],
+  "serverInfo": {
+    "name": "garmin",
+    "version": "2.1.0"
+  },
+  "protocolVersion": null,
+  "instructions": "Read-only access to the user's own Garmin Connect data. Dates are the user's local calendar dates (YYYY-MM-DD). Pick the smallest tool that answers the question, usually in one call: 'how am I / recovered / ready to train / how did I sleep last night' -> get_readiness (defaults to today); trends in sleep, resting HR, HRV, stress, steps or Body Battery over weeks or months -> summarize_wellness (set include to just the sources needed); VO2 max ('is my VO2 max going up', cycling VO2 max), fitness level or fitness age -> get_fitness (sport 'running' or 'cycling' for one series); training totals, distances, paces or trends -> summarize_activities; 'am I building too fast', load ramp, or comparing one training block with the last -> summarize_activities with group_by 'week' (load_trend: weekly load, % change, acute:chronic ratio, flags); weekday patterns -> group_by 'weekday'; specific workouts, longest or fastest -> search_activities (sort_by), then get_activity (one ID, or 2-5 to compare side by side; include_workout for the planned workout); whether sleep, HRV or Body Battery relate to how the user performs -> analyze_recovery_impact (defaults to running; pass activity_type for another sport, e.g. cycling); how does my cycle / period affect my sleep, HRV, resting HR, stress, energy, training or performance -> analyze_cycle_impact (set factors to what's asked; energy is body_battery); one day's cycle tracking -> get_wellness_detail (metric 'menstrual_cycle'); personal bests / PRs across activities ('my 5k PB', 'fastest half this year') or race time estimates -> get_personal_bests (defaults to running; pass activity_type for another, e.g. walking or hiking); per-km or per-mile splits, laps or interval reps, fastest 1 km/5 km/10 km within a run, time in HR zones, HR drift, or power ('my 20 min power', NP, TSS) for one activity -> get_activity_analysis (get_activity's splitSummaries are only warm-up/active/cool-down totals, not km splits); 'am I getting stronger', 'is my bench going up', 'top set over the last 8 weeks' or how a lift has changed -> get_strength_progress (detail 'sets' for top sets and estimated 1RM); day-by-day values for a short range (daily summary, sleep, HRV, Body Battery, stress, steps, hydration) -> get_wellness_days (metrics: up to 4 per call); one night or one day in detail (a night's sleep or HRV readings, intraday heart rate, SpO2, food log) -> get_wellness_detail; weight and weight goal -> get_weight. Prefer period (e.g. last_30_days, this_month, last_week) and 'today'/'yesterday' over computing dates: they resolve in the user's time zone. Tools return compact, readable fields by default; only pass detail='full' when a needed field is missing. Long ranges are split automatically, so don't chunk them yourself. Times are already the user's local wall-clock time ('YYYY-MM-DD HH:MM', or HH:MM within a day): report them as given and never add or subtract a UTC offset. SCOPE: these tools are the complete Garmin Personal API. It covers daily summaries, sleep, HRV, Body Battery, stress, heart rate, steps, all-day wellness activity summaries, SpO2, VO2 max (running/walking and cycling) and fitness age, weight and weight goals, hydration, nutrition, menstrual cycle, profile/HR zones and recorded activities (summary, detail, and splits/laps/best efforts/HR zones/power and strength sets from the activity file). It does NOT include golf scorecards or shot data, Garmin's own training status/readiness score, training plans, Garmin's race predictor, Garmin's official personal records (get_personal_bests computes them, and race estimates, from activity files instead), courses, gear, badges, challenges, or social data. If the user asks about any of those, say the Garmin Personal API doesn't provide it, offer what the available tools can show instead, and do not call tools hoping to find it.",
+  "durationMs": 1729,
+  "stderr": "garmin-mcp: running on stdio (cache: /tmp/cache/garmin-mcp)\n"
+}
