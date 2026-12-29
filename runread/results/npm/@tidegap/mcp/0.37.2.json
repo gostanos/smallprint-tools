@@ -1,0 +1,647 @@
+{
+  "format": "smallprint-runread/1",
+  "registry": "npm",
+  "name": "@tidegap/mcp",
+  "version": "0.37.2",
+  "integrity": {
+    "dist": "sha512-L8QoNKVipPBgcG2OmCiMUW3DjqvdkFgDktMIO+fh7cfIUPW2xDhuzvObqqzocGgbIST2SSru3LC9GE+dkH239Q==",
+    "installed": "sha512-L8QoNKVipPBgcG2OmCiMUW3DjqvdkFgDktMIO+fh7cfIUPW2xDhuzvObqqzocGgbIST2SSru3LC9GE+dkH239Q=="
+  },
+  "bin": "node_modules/@tidegap/mcp/./dist/server.js",
+  "main": "./dist/server.js",
+  "resolved": {
+    "zod": "4.6.7",
+    "sdk": "1.32.3",
+    "ajv": "8.21.0",
+    "typebox": null
+  },
+  "installScriptsRan": false,
+  "envNames": [],
+  "args": [],
+  "run": {
+    "host": "smallprint-beelink",
+    "container": "podman",
+    "image": "docker.io/library/node:22-bookworm-slim",
+    "node": "v24.24.0",
+    "sdk": "1.32.1",
+    "at": "2026-12-28T12:32:29.771Z"
+  },
+  "status": "tools",
+  "tools": [
+    {
+      "name": "get_grid_forecast",
+      "description": "Return the hour-by-hour grid carbon intensity forecast for one region, up to 72 hours ahead. Use when: the user asks how clean the grid is now or later, or wants the raw curve. Do not use to pick a run time for a task (use recommend_window) or to queue work (use schedule_task). Behavior: writes nothing; reads one grid feed, no login; GB is live without a key, other zones need a feed key or get synthetic data (Source: mock). Returns: region, source, generated time, one row per hour (gCO2/kWh and band), and the cleanest and dirtiest hour. Rejects an unknown zone and lists the closest zones.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "region": {
+            "type": "string",
+            "description": "Grid zone code, e.g. 'US-CAL-CISO', 'GB' or 'DE'; take it from the user's location or the data center they name. `tidegap region list` prints the supported zones; any zone works with an Electricity Maps key. Defaults, where the host lets it be omitted, to the configured region, else the stored setting (`tidegap region set`), else a time-zone guess, else GB."
+          },
+          "hours": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 72,
+            "description": "How many hours ahead to forecast, e.g. 12 to cover \"tonight\". Defaults to 24; 72 is the most."
+          }
+        },
+        "required": [
+          "region"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "Grid carbon forecast",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "recommend_window",
+      "description": "Preview the cleanest run window before a task's deadline, without queuing it. Use when: the user asks when a task would run or what waiting saves. Do not use to queue the task (use schedule_task) or for the raw hourly curve (use get_grid_forecast). Behavior: writes nothing; reads the grid forecast; no login or key. Returns: scheduled_for, intensity, band, estimated_carbon_g_co2, estimated_savings_vs_now_pct, batch_eligible, grid_source (mock = synthetic), alternatives, reasoning; routing_preview with 2+ candidates. Rejects a past deadline, an unknown zone, or a carbon_budget_g no window meets.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "deadline": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the task must be finished: ISO-8601 with a UTC offset, in the future. Convert the user's words, e.g. \"by 8am tomorrow\" in New York becomes '2026-05-13T08:00:00-04:00'."
+          },
+          "region": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Grid zone the task would run against, e.g. 'US-CAL-CISO' or 'FR'. `tidegap region list` prints the supported zones; any zone works with an Electricity Maps key. Defaults, where the host lets it be omitted, to the configured region, else the stored setting (`tidegap region set`), else a time-zone guess, else GB."
+          },
+          "carbon_budget_g": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "description": "Hard cap on the task's estimated grams CO2e, e.g. 5. Windows above it are skipped; if no window before the deadline fits, the task fails instead of running on a dirty grid. Omit for no cap."
+          },
+          "model": {
+            "type": "string",
+            "description": "Model name to mention in the reasoning text, e.g. 'claude-sonnet-5'; it does not change the window. Omit to leave it out."
+          },
+          "candidates": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "'provider:model' pairs the user allows, e.g. ['anthropic:claude-haiku-4-5','ollama:llama-3-1-8b']. With 2 or more, the scheduler scores each at the chosen window on carbon, cost and latency (see route_weights), runs the winner and records the scores on the receipt; it never picks a model outside this list. Omit, or pass one entry, to keep provider and model as given. A model missing from the price table is rejected."
+          },
+          "route_weights": {
+            "type": "object",
+            "properties": {
+              "carbon": {
+                "type": "number",
+                "minimum": 0,
+                "description": "Relative weight on the estimated grams CO2e at the chosen window. Omit to weight it 0 when route_weights is given."
+              },
+              "cost": {
+                "type": "number",
+                "minimum": 0,
+                "description": "Relative weight on the estimated USD list cost, batch discount included when eligible. Omit to weight it 0 when route_weights is given."
+              },
+              "latency": {
+                "type": "number",
+                "minimum": 0,
+                "description": "Relative weight on speed: local beats hosted sync, which beats hosted batch. Omit to weight it 0 when route_weights is given."
+              }
+            },
+            "additionalProperties": false,
+            "description": "How to rank candidates, e.g. {\"carbon\": 1} for carbon only. Weights are relative and normalized; a key left out counts as 0. Omit for the default {carbon: 0.6, cost: 0.3, latency: 0.1}. Ignored unless candidates has 2 or more entries."
+          }
+        },
+        "required": [
+          "deadline",
+          "region"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "Preview cleanest window",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "schedule_task",
+      "description": "Queue an AI task or recurring job to run at the cleanest grid hour before its deadline; long deadlines may use the provider Batch API. Use when: the user defers work (\"tonight\", \"no rush\", \"before my limit resets\") or wants it repeated (\"every night\", \"daily\", a cron); map that to deadline or repeat. Do not use for work the user waits on (do it now), to preview only (use recommend_window or dry_run) or for limits (use tidegap_usage). Behavior: adds one task, one run of one runner (dry_run writes nothing), or with repeat a job of such tasks; `tidegap tick` runs it; reads the grid forecast; no login; the result stays in the queue (check_queue_status). Returns: task_id, status, scheduled_for, deadline, provider, model, runs_in, estimated_carbon_g_co2, a readiness line; a job adds job_id and its guarantee. Rejects a past deadline, an unknown zone, disallowed tools and shell commands.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "prompt": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The full instruction the model receives when the window arrives, e.g. 'Summarize today's AI policy news in 5 bullets'. The run may start in a fresh session without this conversation (the reply's runs_in line says which), so name the files, decisions and constraints it needs."
+          },
+          "deadline": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the task must be finished: ISO-8601 with a UTC offset, in the future. Convert the user's words, e.g. \"by 8am tomorrow\" in New York becomes '2026-05-13T08:00:00-04:00'. Omit with deadline_kind 'quota_reset', which sets it (a value is then ignored), or with a job repeat, whose first run then follows the cadence."
+          },
+          "region": {
+            "type": "string",
+            "description": "Grid zone to plan against, e.g. 'US-CAL-CISO' or 'FR'; pass it only when the user names a place. `tidegap region list` prints the supported zones; any zone works with an Electricity Maps key. Defaults to the host's configured region (MCP: TIDEGAP_DEFAULT_REGION; OpenClaw: defaultRegion), else the stored setting (`tidegap region set`), else a time-zone guess, else GB. The reply's region_source names the rule that applied."
+          },
+          "carbon_budget_g": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "description": "Hard cap on the task's estimated grams CO2e, e.g. 5. Windows above it are skipped; if no window before the deadline fits, the task fails instead of running on a dirty grid. Omit for no cap."
+          },
+          "model": {
+            "type": "string",
+            "description": "Model id for the chosen provider, e.g. 'claude-sonnet-5' (anthropic) or 'gpt-6-sol' (openai). Omit for the provider default: anthropic 'claude-sonnet-5' (TIDEGAP_DEFAULT_MODEL overrides it), openai 'gpt-6-sol', gemini 'gemini-3.8-flash', ollama 'llama3.1'. With 2 or more candidates, routing may pick another model from that list."
+          },
+          "provider": {
+            "type": "string",
+            "enum": [
+              "anthropic",
+              "openai",
+              "gemini",
+              "ollama",
+              "claude-code"
+            ],
+            "description": "Where the task runs. 'claude-code' uses the local Claude Code login on the next `tidegap tick`, with no API key (see tools); 'ollama' is a local model; the others need their API key. Defaults to 'claude-code' when queued from a Claude Code session (it then runs in a copy of that session, in its project directory), else 'anthropic'; an explicit 'anthropic' never resumes a session. 'anthropic' and 'openai' can use the 50%-cheaper Batch API when the deadline allows; the others always run synchronously."
+          },
+          "candidates": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "'provider:model' pairs the user allows, e.g. ['anthropic:claude-haiku-4-5','ollama:llama-3-1-8b']. With 2 or more, the scheduler scores each at the chosen window on carbon, cost and latency (see route_weights), runs the winner and records the scores on the receipt; it never picks a model outside this list. Omit, or pass one entry, to keep provider and model as given. A model missing from the price table is rejected."
+          },
+          "route_weights": {
+            "type": "object",
+            "properties": {
+              "carbon": {
+                "type": "number",
+                "minimum": 0,
+                "description": "Relative weight on the estimated grams CO2e at the chosen window. Omit to weight it 0 when route_weights is given."
+              },
+              "cost": {
+                "type": "number",
+                "minimum": 0,
+                "description": "Relative weight on the estimated USD list cost, batch discount included when eligible. Omit to weight it 0 when route_weights is given."
+              },
+              "latency": {
+                "type": "number",
+                "minimum": 0,
+                "description": "Relative weight on speed: local beats hosted sync, which beats hosted batch. Omit to weight it 0 when route_weights is given."
+              }
+            },
+            "additionalProperties": false,
+            "description": "How to rank candidates, e.g. {\"carbon\": 1} for carbon only. Weights are relative and normalized; a key left out counts as 0. Omit for the default {carbon: 0.6, cost: 0.3, latency: 0.1}. Ignored unless candidates has 2 or more entries."
+          },
+          "tools": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Claude Code tools for a 'claude-code' run, e.g. ['WebSearch','WebFetch'] for a research task; [] means none. Allowed: WebSearch, WebFetch, Read, Grep, Glob. Omit for the default: Read, Grep and Glob in the session's project directory for a task queued from a Claude Code session, else WebSearch and WebFetch (TIDEGAP_CLAUDE_TOOLS overrides that one). A web tool makes a task from a session run fresh, without its context. Rejected: any other name (Bash, Write, Edit, ...) and a set that mixes a file tool with a web tool, because web content is untrusted. A job keeps the whole group: any file tool means Read, Grep and Glob; any web tool means WebSearch and WebFetch. A job stores its tools when created and ignores TIDEGAP_CLAUDE_TOOLS."
+          },
+          "runner": {
+            "type": "string",
+            "enum": [
+              "anthropic",
+              "openai",
+              "gemini",
+              "ollama",
+              "claude-code"
+            ],
+            "description": "Another name for provider, e.g. 'claude-code'; pass one of the two, or both with the same value. Omit it to follow provider and its default. 'command' is rejected: a shell command task is the user's call, queued with `tidegap queue add --runner command`."
+          },
+          "cwd": {
+            "type": "string",
+            "description": "Absolute folder a 'claude-code' run works in, e.g. a worktree '/work/app/.worktrees/fix-login'. This session's project folder keeps the run in a copy of this session; another folder runs fresh there, told where the task came from. Rejected: '/', the home folder, a folder another user owns, home dot folders, ~/Library and .git folders. Omit to run in the session's project folder, or a temporary folder without a session."
+          },
+          "permission_profile": {
+            "type": "string",
+            "enum": [
+              "read",
+              "web",
+              "none"
+            ],
+            "description": "Tool set of a 'claude-code' run: 'read' is Read, Grep and Glob in its folder; 'web' is WebSearch and WebFetch in a fresh temporary folder (no cwd); 'none' is no tools. Runs never get Bash, Write or Edit. Defaults to 'read' when cwd is given; omit both for tools or its default. Rejected when tools names another set."
+          },
+          "result_path": {
+            "type": "string",
+            "description": "Absolute path of a new file, e.g. '/tmp/review.md'. When the task completes, Tidegap (never the run) writes the result text there with mode 0600, and the session's notice names it. It must be inside cwd, this session's project folder or the temp folder; rejected: an existing file, a name starting with '.', ~/.ssh, ~/.config, ~/Library and similar folders. Omit to keep the result in the queue only (check_queue_status)."
+          },
+          "wake_session": {
+            "type": "boolean",
+            "description": "true wakes this Claude Code session when the task finishes, if it sits idle, while the session runs (up to 23 days after its last turn): the session starts a turn by itself with the notice; otherwise the notice comes with the next prompt. A wake spends a model turn while nobody may be watching, so set it only when the user wants the result acted on at once. Rejected outside a Claude Code session, and when this server's ledger is not the default ~/.tidegap/queue.db (TIDEGAP_DB_PATH set elsewhere): Tidegap's hooks read only that one. Omit (default false) to get the notice with the next prompt. With a job repeat, true binds the job to this session and wakes it on a run that failed for good (after its retries); only those runs and the job's end reach the session."
+          },
+          "wake_match": {
+            "type": "string",
+            "description": "With a job repeat only: a JavaScript regular expression, e.g. '^ALERT' (flag m, so ^ and $ match at each line; at most 200 characters; one that matches an empty output is rejected). A run whose output matches wakes this session; a run that failed for good comes with the next prompt; other runs never reach the session. Tidegap tests the pattern after the run: the notice names the run id, its status and 'matched', never the output. Omit wake_session or set it true."
+          },
+          "dry_run": {
+            "type": "boolean",
+            "description": "true previews the plan (window, carbon estimate, provider, model, runs_in) and queues nothing, e.g. to confirm with the user first. Defaults to false."
+          },
+          "dispatch": {
+            "type": "boolean",
+            "description": "Defaults to true: store a task that `tidegap tick` runs. false queues an in-memory placeholder that never calls a model (tests only) and cannot combine with not_before or after_limit_reset. Omit it in normal use."
+          },
+          "output_path": {
+            "type": "string",
+            "description": "Absolute file path inside cwd, this session's project folder or the temp folder, e.g. '/tmp/digest.json'; when the task completes, { taskId, result, receipt } is written there as JSON, replacing a regular file you own. Its folder must exist; a name starting with '.', ~/.ssh, ~/.config, ~/Library and similar folders are rejected. Omit to keep the result only in the queue (check_queue_status)."
+          },
+          "redact_in_receipt": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Regex patterns removed from the prompt before it is stored on the receipt, e.g. ['customer-[0-9]+'] for customer ids. Omit for the default, which strips API-key-looking strings."
+          },
+          "title": {
+            "type": "string",
+            "description": "Short label for queue lists, e.g. 'Weekly digest'. Defaults to the prompt's first line, cut to 80 characters; API-key-looking strings are redacted."
+          },
+          "deadline_kind": {
+            "type": "string",
+            "enum": [
+              "absolute",
+              "quota_reset"
+            ],
+            "description": "Defaults to 'absolute': the deadline parameter sets the due time. 'quota_reset' sets it to the next weekly subscription-quota reset minus a margin, from ~/.tidegap/config (TIDEGAP_QUOTA_RESET_<LABEL>=<weekday> <HH:MM> [<IANA zone>]; margin TIDEGAP_QUOTA_MARGIN_H_<LABEL>, default 2 hours). Use it when the user says \"before my weekly limit resets\". A due time more than 24 hours away can use the provider Batch API."
+          },
+          "quota_provider": {
+            "type": "string",
+            "description": "Which configured quota to follow with deadline_kind 'quota_reset', e.g. 'claude' or 'codex'. Omit when exactly one label is configured; rejected with any other deadline_kind."
+          },
+          "repeat": {
+            "type": "string",
+            "enum": [
+              "none",
+              "daily",
+              "weekdays",
+              "weekly",
+              "every_n_hours",
+              "quota_reset"
+            ],
+            "description": "Defaults to 'none', a one-off. 'daily', 'weekdays', 'weekly' and 'every_n_hours' create a job: each run is a new task with this prompt, started fresh (never a copy of this session) in this project at the cleanest hour of its period, e.g. \"every night\" is 'daily' with window '22:00-08:00'. A job rejects per-task options (region, carbon_budget_g, candidates, not_before, dry_run and the like). With deadline_kind 'quota_reset', 'daily', 'weekly' and 'quota_reset' start the older series instead, which follows the quota reset; 'weekdays' and 'every_n_hours' are rejected there. End a job or series with cancel_task series=true."
+          },
+          "every_hours": {
+            "type": "integer",
+            "minimum": 2,
+            "maximum": 168,
+            "description": "Hours between runs for repeat 'every_n_hours', e.g. 6 for \"every 6 hours\". Each run comes at most this long after the previous start and not sooner than half of it. Required with 'every_n_hours'; omit for any other repeat."
+          },
+          "days": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "mon",
+                "tue",
+                "wed",
+                "thu",
+                "fri",
+                "sat",
+                "sun"
+              ]
+            },
+            "description": "Weekdays for repeat 'weekly', e.g. ['mon','thu'] for \"Mondays and Thursdays\". Defaults to today's weekday in time_zone; omit for any other repeat."
+          },
+          "window": {
+            "type": "string",
+            "description": "Local hours a job may run in, 'HH:MM-HH:MM', e.g. '22:00-08:00' for \"at night\"; '22:00-06:00' crosses midnight. Each run then picks its cleanest hour inside that day's window. Only with repeat 'daily', 'weekdays' or 'weekly'; omit to allow any hour."
+          },
+          "time_zone": {
+            "type": "string",
+            "description": "IANA zone that window and days are read in, e.g. 'Europe/Berlin'; take it from the user's location. Defaults to the host's system zone. Only with a job repeat."
+          },
+          "until": {
+            "type": "string",
+            "description": "When a job ends: a day 'YYYY-MM-DD' (the last local day in time_zone a run may start, e.g. '2026-11-17' for \"for 5 days\") or an ISO instant with Z or an offset (a run must start before it). The job then ends by itself and sends one final notice. Only with a job repeat; omit for a job that runs until it is removed."
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000,
+            "description": "How many runs a job makes before it ends by itself, 1 to 1000, e.g. 5 for \"five times\". A retry is part of its run; a skipped run does not count. Only with a job repeat; with until too, the job ends at whichever comes first. Omit for a job that runs until it is removed."
+          },
+          "llm_timeout": {
+            "type": "string",
+            "description": "Time limit of the run, or of each job run: a duration from 1s to 7d, e.g. '45m' or '2h', or 'none' for no limit; '0' is rejected. A run stopped at the limit fails. Omit to use the user's setting (`tidegap limits`), else 30m for claude-code and 10m for an API provider. Raise it for a long task; 'none' holds other due tasks while it runs."
+          },
+          "retries": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10,
+            "description": "Automatic retries of a failed run, or of each job run: 0 to 10; 0 runs it once, e.g. for a task that must not run twice. Omit to use the user's setting (`tidegap limits`), else 1. A retry starts no later than the deadline; a permanent error (a rejected request, missing setup) never retries, and only the final outcome sends a notice."
+          },
+          "retry_delay": {
+            "type": "string",
+            "description": "Wait before the first retry: a duration from 1s to 7d, e.g. '10m'; each later retry waits twice as long. '0' and 'none' are rejected. Omit to use the user's setting, else 30m."
+          },
+          "origin_session_id": {
+            "type": "string",
+            "description": "Claude Code session id of the conversation that queued the task. Omit it: the server finds the current session itself when the Tidegap plugin is installed. Pass it only when the host substitutes it (e.g. ${CLAUDE_SESSION_ID} in a slash command); it then wins. Values that are not 8-128 letters, digits, '-' or '_' are ignored."
+          },
+          "after_limit_reset": {
+            "type": "boolean",
+            "description": "true when the user says \"after my limit resets\": the task starts no earlier than the Claude subscription limit reset (the latest reset of an exhausted 5-hour or weekly window, else the fuller window's reset; see tidegap_usage), then runs at the cleanest hour after it. The deadline rises to at least two hours after the reset. Fails, queuing nothing, when no limit reading exists. Defaults to false; cannot combine with not_before."
+          },
+          "not_before": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Earliest start, ISO-8601 with offset, e.g. '2026-05-12T18:00:00+02:00' for \"not before 6pm\" or \"after lunch\". The task then runs at the cleanest hour between it and the deadline; it must be in the future and not after the deadline. It is a bound, not a run time: with not_before 70 minutes away and a 3-hour deadline, the task can run near the end. Omit to allow any time up to the deadline; cannot combine with after_limit_reset."
+          }
+        },
+        "required": [
+          "prompt"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "Schedule task at cleanest hour",
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "check_queue_status",
+      "description": "Show the queue and jobs: tasks in brief, one in full. Use when: the user asks what is queued or repeats, whether a task finished, or its result. Do not use to change a task (use cancel_task, postpone_task, update_deadline or retry_task) or for usage limits (tidegap_usage). Behavior: no network or login; marks a shown completed or failed task read; changes no status. Returns: without task_id, status counts, last_tick_at, a line per job, open task and 20 newest finished (all: true lists all); with task_id (any age), its prompt, time limits, result, receipt and events. Rejects an unknown task_id.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "description": "One task's id, e.g. 't-3f2a…', from schedule_task, a notice or this tool's summary, to get its full record. It finds any task, however old, also one the summary leaves out. Omit for the summary."
+          },
+          "all": {
+            "type": "boolean",
+            "description": "List every task in the summary. Default false: open tasks and the 20 newest finished ones. Set it when the user asks about an older finished task whose id you do not have; for a known id, pass task_id."
+          }
+        },
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "Show task queue",
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "tidegap_usage",
+      "description": "Report this machine's Claude Code limits: 5-hour and weekly percent used, reset times, and Codex limits if present. Use when: the user asks how much quota is left, or before heavy Claude Code work; at 90% or more, pass after_limit_reset to schedule_task. Do not use for task state (use check_queue_status). Behavior: reads the statusline reading, no API key; TIDEGAP_USAGE_OAUTH=1 calls the usage endpoint with the Claude Code login and caches it in ~/.tidegap/usage.json; never writes tasks or settings. Returns: a summary line and the usage/v1 JSON (windows, reading age, after_limit_reset wait).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "include_spend": {
+            "type": "boolean",
+            "description": "true adds claude_spend: tokens and an API list-price cost estimate for the current 5-hour window from the local Claude Code logs (total, by model, the five latest sessions), plus the tokens of recent Codex sessions. Use it when the user asks what their usage would cost; the scan takes a few seconds. Defaults to false."
+          }
+        },
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "Claude usage limits",
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "cancel_task",
+      "description": "Cancel one task by task_id; for all pending, use cancel_all. Use when: the user drops one task. Do not use to delay it (use postpone_task) or rerun a failed one (use retry_task). Behavior: marks it cancelled (no network) and redacts its prompt; a running command, Claude Code run or API call then stops, and a submitted Batch call may still bill. A job or series skips this run; series=true ends it, even from a finished run. A finished task or repeat call is unchanged. Returns: \"Task <id> status: <status>\", terminated_at, and a job or series line when ended. Rejects an unknown task_id.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Id of the task to cancel, e.g. 't-3f2a…', from the schedule_task reply or the check_queue_status list."
+          },
+          "series": {
+            "type": "boolean",
+            "description": "true also ends the job or series this task is a run of, so no further run is queued; use it for \"stop this for good\". Defaults to false: skip only this run; a job then plans its next one. No effect on a one-off task."
+          }
+        },
+        "required": [
+          "task_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "Cancel one task",
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "expedite_task",
+      "description": "Run one queued or scheduled task now, skipping its clean window. Use when: the user wants the result now. Do not use for a failed task (use retry_task), to pick a new deadline (use update_deadline), or for a claude-code task (run `tidegap queue run-now <id>`). Behavior: drops its earliest start and makes one provider call at the current grid intensity; needs the task provider's key in the server env (and ANTHROPIC_API_KEY or OPENAI_API_KEY); the receipt records intensitySource=expedited. Returns: status and error on failure. Rejects running, submitted, finished and unknown tasks.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Id of the queued or scheduled task to run now, e.g. 't-3f2a…', from the schedule_task reply or the check_queue_status list."
+          }
+        },
+        "required": [
+          "task_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "Run task now",
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "update_deadline",
+      "description": "Change the deadline of one queued or scheduled task and re-pick its cleanest window inside it. Use when: the user moves the due time, earlier or later (\"by 6pm instead\"). Do not use to delay the start inside the same deadline (use postpone_task), to run now (use expedite_task) or to stop it (use cancel_task). Behavior: rewrites only this task in the local queue, clears its earliest start and quota rule, re-reads the grid forecast; no login. A repeat call only re-picks the hour. Returns: status, scheduled_for, new_deadline. Rejects running, finished or unknown tasks and a past deadline.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Id of the queued or scheduled task to move, e.g. 't-3f2a…', from the schedule_task reply or the check_queue_status list."
+          },
+          "deadline": {
+            "type": "string",
+            "format": "date-time",
+            "description": "The new due time, ISO-8601 with offset, earlier or later than the current one and in the future, e.g. '2026-05-12T18:00:00+02:00' for \"by 6pm instead\"."
+          }
+        },
+        "required": [
+          "task_id",
+          "deadline"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "Change task deadline",
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "postpone_task",
+      "description": "Move one queued or scheduled task later; it never runs earlier than planned. Use when: the user says \"tonight\" or \"after my limit resets\"; pass exactly one of preset, until or delay_minutes. Do not use to set a new due time (use update_deadline) or to stop it (use cancel_task). Behavior: rewrites this task's earliest start in the local queue and re-picks the cleanest hour after it, but an until time is kept exactly; after_limit_reset reads the Claude limits. Returns: status, not_before, scheduled_for, deadline. Rejects a target at or before the planned start, finished and unknown tasks.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Id of the queued or scheduled task to move later, e.g. 't-3f2a…', from the schedule_task reply or the check_queue_status list."
+          },
+          "preset": {
+            "type": "string",
+            "enum": [
+              "1h",
+              "tonight",
+              "tomorrow_morning",
+              "after_limit_reset"
+            ],
+            "description": "A named later time, in this machine's local time: '1h' is one hour after the planned start; 'tonight' is 22:00 to 06:00 (after midnight: now to 06:00); 'tomorrow_morning' is 09:00 to 12:00 tomorrow; 'after_limit_reset' is 5 minutes after the Claude limit reset (needs reset_at, this machine's limit reading or a reset time given before). Omit when passing until or delay_minutes."
+          },
+          "until": {
+            "type": "string",
+            "format": "date-time",
+            "description": "The exact time the user picked, ISO-8601 with offset, after the planned start, e.g. '2026-05-12T21:30:00+02:00'. Omit when passing preset or delay_minutes."
+          },
+          "delay_minutes": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 10080,
+            "description": "Minutes to add to the planned start, e.g. 90 for \"an hour and a half later\"; at most 10080 (7 days). Omit when passing preset or until."
+          },
+          "reset_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the Claude limit resets, ISO-8601 with offset, if the user says it (\"my limit resets at 15:00\"). Only with preset 'after_limit_reset'; must be in the future and is remembered for later tasks. Omit to use this machine's limit reading."
+          }
+        },
+        "required": [
+          "task_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "Postpone task",
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "reply_task",
+      "description": "Send a follow-up message in a completed task's conversation, as a new queued task. Use when: the user follows up on a finished task's result. Do not use for a failed task (use retry_task) or for an unrelated new task (use schedule_task). Behavior: each call adds one task to the local queue with earlier turns as history, the same provider and model, and its own clean window; no login now; it runs later as one provider call with the original's credentials. Returns: task_id, parent_task_id, status, scheduled_for, deadline. Rejects non-completed and unknown tasks and text over 32000 characters.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Id of the completed task to continue, e.g. 't-3f2a…', from the check_queue_status list (status completed)."
+          },
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The user's follow-up, sent as the next turn after the task's earlier reply, e.g. 'Now cut it to 3 bullets'. Up to 32000 characters."
+          },
+          "deadline": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the reply must be finished, ISO-8601 with offset, e.g. '2026-05-12T20:00:00Z'. Defaults to one hour from now."
+          }
+        },
+        "required": [
+          "task_id",
+          "text"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "Reply to a completed task",
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "retry_task",
+      "description": "Run a failed task again, a command or claude-code task included, as attempt 1 of a new count. Use when: a task failed and should run again. Do not use for a task that did not fail (use expedite_task or update_deadline). Behavior: with the provider's key in the server env, one call now; its result and signed receipt replace the old ones. A command or claude-code task, or one with no key here, is due now and the next tidegap tick runs it. The deadline does not block it. Returns: status (completed, failed, retrying or scheduled), error on failure. Rejects non-failed, unknown and job-run tasks.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Id of the failed task to run again, e.g. 't-3f2a…', from the check_queue_status list (status failed)."
+          }
+        },
+        "required": [
+          "task_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "Retry a failed task",
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "cancel_all",
+      "description": "Cancel every queued and scheduled task in the local queue at once; for a single task use cancel_task. Use when: the user says \"cancel everything\" or \"clear the queue\". Do not use to drop one task or to end a repeating series (use cancel_task, with series=true for a series). Behavior: marks each pending task cancelled; running, submitted and finished tasks stay as they are; no network or login. A repeating task skips this occurrence and its next one is queued, so a second call cancels that one too. Returns: \"Cancelled N of M task(s).\" and one error line per task that could not be cancelled.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "queued",
+              "scheduled"
+            ],
+            "description": "Cancel only tasks in one state: 'queued' (no window picked yet) or 'scheduled' (window picked). Omit to cancel both."
+          }
+        },
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "Cancel all pending tasks",
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
+    }
+  ],
+  "serverInfo": {
+    "name": "tidegap",
+    "version": "0.37.2"
+  },
+  "protocolVersion": null,
+  "instructions": "Tidegap is a queue for work that can wait. One task is one run of one runner: a model API call, a claude-code run (claude -p) or a shell command the user queued; Tidegap never starts more than one per task, so several jobs are several tasks. The tick daemon (`tidegap tick`) runs each task at the cleanest grid hour between its earliest start (not_before) and its deadline, from a 72-hour forecast: not_before is a bound, not a run time. Long deadlines may use the provider Batch API; every task gets a signed carbon receipt. A failed run retries by its retries (default 1, first after 30m); only the final outcome notifies. Recurring work is schedule_task with repeat, not cron. Nothing is pushed over MCP: read a result with check_queue_status, or ask for a file with result_path or output_path. In Claude Code with the Tidegap plugin, the next prompt carries a notice when a task finishes, and wake_session wakes an idle session. Preview a run time with recommend_window.",
+  "durationMs": 5264,
+  "stderr": "[tidegap-mcp] ready (stdio, v0.37.2) — region=GB (fallback), grid feed=mock, db=/tmp/.tidegap/queue.db\n(node:1) ExperimentalWarning: SQLite is an experimental feature and might change at any time\n(Use `node --trace-warnings ...` to show where the warning was created)\n"
+}
