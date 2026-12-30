@@ -1,0 +1,2317 @@
+{
+  "format": "smallprint-runread/1",
+  "registry": "npm",
+  "name": "@hydradb/mcp",
+  "version": "1.12.1",
+  "integrity": {
+    "dist": "sha512-HDY06K0Fl1X1DhY50tuEntNzZT67kdxwefDxwt2wm0CTuo6ULPeoj4I5u4N5yImtZey3risIR5l4W1siRxMgTg==",
+    "installed": "sha512-HDY06K0Fl1X1DhY50tuEntNzZT67kdxwefDxwt2wm0CTuo6ULPeoj4I5u4N5yImtZey3risIR5l4W1siRxMgTg=="
+  },
+  "bin": "node_modules/@hydradb/mcp/dist/cli.js",
+  "main": "dist/index.js",
+  "resolved": {
+    "zod": "3.25.76",
+    "sdk": "1.32.3",
+    "ajv": "8.21.0",
+    "typebox": null
+  },
+  "installScriptsRan": false,
+  "envNames": [
+    "HYDRADB_API_KEY",
+    "HYDRADB_DATABASE",
+    "HYDRADB_COLLECTION"
+  ],
+  "args": [],
+  "run": {
+    "host": "smallprint-beelink",
+    "container": "podman",
+    "image": "docker.io/library/node:22-bookworm-slim",
+    "node": "v24.24.0",
+    "sdk": "1.32.1",
+    "at": "2026-12-29T12:39:13.691Z"
+  },
+  "status": "tools",
+  "tools": [
+    {
+      "name": "hydradb_query",
+      "description": "Search Hydra DB for anything the user has stored: memories (facts, preferences, decisions, past conversations) and ingested knowledge sources (documents, files, playbooks). Returns matching chunks with their source id, a relevance score, and knowledge-graph context — the entity paths and relations that connect facts across separate sources.\n\nCALL THIS BEFORE ANSWERING whenever the answer could depend on the user's history, preferences, prior decisions, project details, or a document they have ingested — including when you are merely unsure. A query that returns nothing costs one call; answering from a blank slate costs the user a correction.\n\nSearches both families by default. Every result carries `[id: …]` — pass it to hydradb_inspect for the full source, or to hydradb_delete to remove it.\n\nTickets and other work items (Jira, Linear, GitHub): put the key in the query (\"what happened with REV-2933\"). The named item comes first; the items linked to it follow, each with a `Relation:` line saying how (e.g. \"REV-3158 linked_to REV-2933\"), and the named item's `Links:` line lists its links, parent and children. To trace a chain — an epic to its child, the child to a linked epic, that epic to the ticket that records the outcome — query each linked key in turn instead of stopping at the first document that summarises the plan. When the Metadata line carries an item's url, status or dates, cite the url and prefer the latest resolved item for \"what was decided\"; when it does not, open the item with hydradb_inspect before relying on them.\n\nExamples:\n  {\"query\": \"how does the user prefer code review feedback\"}\n  {\"query\": \"postgres connection pooling decision\", \"kind\": \"knowledge\"}\n  {\"query\": \"deploy checklist\", \"mode\": \"fast\", \"max_results\": 5}",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "description": "What you want to know, as a natural-language question or topic — this is semantic search, so a full question beats keywords. Search for the CONCEPT, not the words the user used: 'database migration decisions' will find a memory written as 'we settled on Atlas for schema changes'."
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "memory",
+              "knowledge",
+              "all"
+            ],
+            "description": "Which context family to search: 'memory' for stored user memories, 'knowledge' for ingested documents and sources, or 'all' for both (default: 'all'). Leave unset unless you specifically want to exclude one family."
+          },
+          "max_results": {
+            "type": "number",
+            "minimum": 1,
+            "maximum": 50,
+            "description": "Maximum CHUNKS to return (1-50, default: 10). Chunks, not whole memories or documents — several chunks often come from one source. Raise to 20-30 for broad coverage of a topic; drop to 3-5 when you want one specific fact and a small response."
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "fast",
+              "thinking",
+              "auto"
+            ],
+            "description": "'thinking' (default) runs graph traversal and personalised reranking: a few seconds, best recall — use it when the answer matters or the question is about the user. 'fast' is plain semantic search and is markedly quicker — use it for a lookup you expect to hit, or when issuing several queries in a row. 'auto' lets Hydra DB pick based on the query."
+          },
+          "graph_context": {
+            "type": "boolean",
+            "description": "Include knowledge-graph relations (default: true). These are the entity paths — (Alice)-[prefers]->(Tea) — that connect facts across separate memories, and they often carry the answer the matching text alone does not. Set false only when you want the raw matching text and nothing else."
+          },
+          "detail": {
+            "type": "string",
+            "enum": [
+              "compact",
+              "full"
+            ],
+            "description": "How much of each matching chunk to return. 'compact' (default) trims each chunk to its first ~600 characters and omits the surrounding-context blocks — enough to judge relevance and pick a source to inspect. 'full' returns every chunk whole; use it when the snippets are being cut off mid-answer. Either way the response is capped; hydradb_inspect reads a source in slices of at most 20000 characters."
+          },
+          "structured": {
+            "type": "boolean",
+            "description": "Also return structured content alongside the text: resolved_scope, request_id and sources with ready-made inspect_args/list_args. Default false — the text already carries every source id, collection and the scope, so leave this off when reading the result; set it only when code consumes the fields."
+          },
+          "operator": {
+            "type": "string",
+            "enum": [
+              "or",
+              "and",
+              "phrase"
+            ],
+            "description": "Switches to KEYWORD retrieval and sets how terms combine: 'or' (any), 'and' (all), 'phrase' (in order). This turns OFF semantic search, so set it only when the exact string is the point (an error message, a config key). Unset is semantic search, not 'or'."
+          },
+          "source_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1,
+            "description": "Restrict the search to these source IDs, taken from hydradb_query or hydradb_list. Turns a search into 'search inside these documents'. This is a hard filter: if none of them match, the result is empty rather than widened."
+          },
+          "titles": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "minItems": 1,
+            "description": "Restrict the search to documents whose COMPLETE title matches one of these, ignoring case (text ingested as \"Plan\" is stored as \"Plan.md\"; both forms match). With source_ids, both must match. No match returns an empty result rather than widening."
+          },
+          "metadata_filters": {
+            "type": "object",
+            "additionalProperties": {},
+            "description": "Exact-match filters over stored metadata, as {key: value}. Exact match only — no ranges, no partial matches, no dates-since. Only useful for keys you know exist, typically because you set them when ingesting."
+          },
+          "num_related_chunks": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 5,
+            "description": "Adjacent chunks to attach to each match for surrounding context (default: 0). Each one multiplies the response size, so use 1-2 only when snippets are arriving mid-sentence; prefer hydradb_inspect when you want a whole source."
+          },
+          "recency_bias": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1,
+            "description": "Favour recently updated sources, 0 to 1 (default 0). Use 0.8-0.9 for 'where does this stand now' questions. It re-ranks and never excludes, so still check the dates."
+          },
+          "query_apps": {
+            "type": "boolean",
+            "description": "App-aware search over connector content (default on): matches ticket keys and actors and pulls in threads and linked, parent and child items. Pass false only for corpora you uploaded directly."
+          },
+          "collections": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "minItems": 1
+              },
+              {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                },
+                "propertyNames": {
+                  "minLength": 1
+                }
+              }
+            ],
+            "description": "Search SEVERAL collections at once, as a list of names, or as an object mapping each name to a weight (e.g. {\"policies\": 2, \"handbook\": 1}) to rank some collections above others (one decimal place at most). Use it when the answer could live in more than one and you do not know which — otherwise prefer a single `collection`, which is both faster and more precise. Pass either this or `collection`, never both."
+          },
+          "acl": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Principals to answer as (RBAC): emails, `domain:<host>` or `group:<provider>:<id>`. Omit it to read all this key can reach. Rules: SHARED PARAMETERS in the server instructions."
+          },
+          "additional_context": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Background text prepended to the query to steer retrieval, such as the project or person the question is about. It is not searched for itself."
+          },
+          "alpha": {
+            "anyOf": [
+              {
+                "type": "string",
+                "const": "auto"
+              },
+              {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              }
+            ],
+            "description": "Hybrid balance between keyword and vector search: 0 is keyword only, 1 is vector only, 'auto' lets Hydra DB choose (default: 0.8). Hybrid retrieval only; an error with operator or query_by 'text'."
+          },
+          "query_by": {
+            "type": "string",
+            "enum": [
+              "hybrid",
+              "text"
+            ],
+            "description": "Retrieval method: 'hybrid' (default) searches keyword and vector together; 'text' is keyword matching only. Setting operator implies 'text'."
+          },
+          "query_forceful_relations": {
+            "type": "boolean",
+            "description": "In thinking mode, also follow the relations declared at ingest and return the chunks they point to alongside each match."
+          },
+          "temporal_reasoning": {
+            "type": "boolean",
+            "description": "Resolve time-based questions ('when', 'how long', 'as of') using dated facts (default: true). Set false to skip it."
+          },
+          "include_table_sql": {
+            "type": "boolean",
+            "description": "When a structured table answers the question, also return the SQL statement that produced the rows. It is shown under 'SQL executed' and in tabular_data.sql. Default: false."
+          },
+          "table_limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "description": "Maximum rows in a table answer, 1 to 100 (default: 100). Applied after aggregation and ordering."
+          },
+          "response_format": {
+            "type": "string",
+            "enum": [
+              "structured",
+              "markdown"
+            ],
+            "description": "'structured' (default rendering) shows each chunk with its source id for follow-up calls; 'markdown' returns Hydra DB's own Markdown rendering of the results as-is, without per-chunk ids."
+          },
+          "database": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Database to target. Omit it for this connection's default. hydradb_databases lists names."
+          },
+          "collection": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Collection to target. Omit it for this connection's default (see COLLECTIONS in the server instructions). hydradb_list_collections lists names."
+          }
+        },
+        "required": [
+          "query"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "hydradb_ingest",
+      "description": "Save information to Hydra DB so it outlives this session. Hydra DB extracts insights, preferences and knowledge-graph entities from what you store.\n\nProvide EXACTLY ONE of:\n  `text`  — a note, fact, decision, or document body\n  `turns` — user/assistant pairs from a conversation\n  `items` — 1 to 100 same-kind memory or document items in one API request\n  `app_knowledge` — 1 to 100 structured app items with optional access lists\n  `file`  — a PDF, Word, PowerPoint, spreadsheet or image file, ingested as knowledge (base64 up to 8 MB, or a local path up to 50 MB on the stdio server)\nCombining these choices is an error. Each `items` entry requires exactly one of `text` or `turns`.\n\nSave proactively: when the user states a preference, makes a decision, corrects you, or reveals a durable fact about themselves or their work, store it without being asked. Store the distilled fact rather than the raw exchange, and always set `title` — it is the only label shown next to this entry in later search results. Before saving something you suspect is already stored, query for it first rather than adding a near-duplicate.\n\nUse `app_knowledge` for structured email, message, ticket, knowledge-base, comment, meeting, or custom records. This mode works only on split databases. Use plain `text` with `kind: \"knowledge\"` for unstructured documents.\nOmit an app item's `acl` for unrestricted access. Use `[\"__private__\"]` for private ingest or `[\"__public__\"]` for public ingest. Re-ingesting an existing id without `acl` removes its previous access list; `acl: []` is refused.\n\nNever store secrets, credentials, or anything the user asked you not to keep.\n\nExamples:\n  {\"text\": \"Prefers tabs over spaces in every language; rejected two prettier configs that used spaces.\", \"title\": \"Indentation preference\"}\n  {\"turns\": [{\"user\": \"let's go with Postgres\", \"assistant\": \"Agreed, I'll set up the schema.\"}], \"title\": \"Datastore decision\"}\n  {\"items\": [{\"text\": \"Deploy on Friday\", \"title\": \"Deadline\"}, {\"text\": \"Infra owns deploys\", \"additional_metadata\": {\"team\": \"infra\"}}]}\n  {\"text\": \"# Runbook\\n\\nRestart order: api, worker, scheduler.\", \"kind\": \"knowledge\", \"title\": \"Restart runbook\"}\n  {\"app_knowledge\": [{\"id\": \"slack-C1-1\", \"kind\": \"message\", \"fields\": {\"body\": \"Deploy is Friday\"}, \"acl\": [\"eng@acme.com\"]}]}\n  {\"file\": {\"filename\": \"q3-plan.pdf\", \"content_base64\": \"JVBERi0xLjQK...\"}}",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "maxLength": 1000000,
+            "description": "The information to store. Provide EXACTLY ONE of `text`, `turns` or `file` — passing more than one is an error, and so is passing neither. Write it standalone: it must still make sense months from now with no surrounding conversation, so resolve pronouns and relative dates ('in March 2026', not 'last week')."
+          },
+          "title": {
+            "type": "string",
+            "description": "A short, specific label — always set it. This is the ONLY label shown next to this entry in later hydradb_query results, so 'Deployment rollback policy' is useful where a generic one tells you nothing. If omitted, a title is derived from the first line of the text, which is rarely as good as one you choose."
+          },
+          "source_id": {
+            "type": "string",
+            "description": "Optional identifier for this entry. Ingesting again with an existing source_id REPLACES everything previously stored under it — it does not add to it. Use a fresh id (or leave it unset) for each new fact, and reuse an id only when you deliberately mean to overwrite, such as correcting a memory you saved earlier. Leave unset if unsure."
+          },
+          "infer": {
+            "type": "boolean",
+            "description": "Let Hydra DB extract insights and knowledge-graph entities from this text (default: true). Keep it true for anything about the user or their work — that extraction is what makes the content findable by concept later. Set false only to store text verbatim with no interpretation (a config snippet, an exact error string, a code block)."
+          },
+          "is_markdown": {
+            "type": "boolean",
+            "description": "Memory only: set true when a memory's `text` contains markdown (headings, lists, code fences) so Hydra DB chunks on structure instead of splitting mid-section. Default false. It is rejected with kind \"knowledge\": send a markdown document as knowledge `text` without it."
+          },
+          "overwrite": {
+            "type": "boolean",
+            "description": "Whether ingesting with an existing source_id may replace what is stored there (default: true). Set false to have the server reject the write instead of overwriting, when you expect to be creating something new."
+          },
+          "database": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Database to target. Omit it for this connection's default. hydradb_databases lists names."
+          },
+          "collection": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Collection to target. Omit it for this connection's default (see COLLECTIONS in the server instructions). hydradb_list_collections lists names."
+          },
+          "metadata": {
+            "type": "object",
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/properties/metadata/additionalProperties"
+                  }
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": {
+                    "$ref": "#/properties/metadata/additionalProperties"
+                  }
+                }
+              ]
+            },
+            "description": "Key/value metadata to store with this entry, as {key: value}. These are the keys hydradb_query's metadata_filters can match on later, so set them when you expect to narrow by them — e.g. {\"project\": \"hydradb\", \"kind\": \"decision\"}."
+          },
+          "additional_metadata": {
+            "type": "object",
+            "additionalProperties": {
+              "$ref": "#/properties/metadata/additionalProperties"
+            },
+            "description": "Document metadata for knowledge ingestion, as {key: value}. Use it for descriptive fields that should travel with the document but are not scalar query filters."
+          },
+          "relations": {
+            "type": "object",
+            "properties": {
+              "ids": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "properties": {
+                "type": "object",
+                "additionalProperties": {
+                  "$ref": "#/properties/metadata/additionalProperties"
+                }
+              }
+            },
+            "required": [
+              "ids"
+            ],
+            "additionalProperties": false,
+            "description": "Explicit forceful relationships for a knowledge document, as {ids: [source_id], properties?: {...}} in the Hydra DB ingest API format."
+          },
+          "evidence_kind": {
+            "type": "string",
+            "enum": [
+              "assertion",
+              "record",
+              "said",
+              "done",
+              "third_party",
+              "inferred"
+            ],
+            "description": "Provenance class for a knowledge document: assertion, record, said, done, third_party, or inferred."
+          },
+          "evidence_subject": {
+            "type": "string",
+            "description": "Stable handle for the entity that a knowledge document describes, such as user:kiran@acme.com or team:finance."
+          },
+          "observation_date": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}(?:[Tt ]\\d{2}:\\d{2}(?::\\d{2}(?:\\.\\d+)?)?(?:[Zz]|[+-]\\d{2}:?\\d{2})?)?$",
+            "description": "When the fact was true, as a calendar date YYYY-MM-DD (e.g. \"2026-07-04\") — distinct from when you stored it. Use it when saving something historical, so recency reflects the fact rather than the write. The server stores a date and no time of day: a date-time is truncated to its date part, and anything that is not a date is rejected."
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "memory",
+              "knowledge"
+            ],
+            "description": "What to write: 'memory' for a personal fact, preference or conversation (default), or 'knowledge' to store a document as a searchable source. A `file` is always knowledge. The memory-only options `turns`, `is_markdown`, `user_name`, `observation_date` and `custom_instructions` are rejected with knowledge rather than ignored. `source_id`, `title` and `metadata` work with both kinds."
+          },
+          "turns": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "user": {
+                  "type": "string",
+                  "maxLength": 100000,
+                  "description": "The user's message"
+                },
+                "assistant": {
+                  "type": "string",
+                  "maxLength": 100000,
+                  "description": "The assistant's response"
+                }
+              },
+              "required": [
+                "user",
+                "assistant"
+              ],
+              "additionalProperties": false
+            },
+            "minItems": 1,
+            "maxItems": 500,
+            "description": "The conversation to ingest, oldest first, as [{user, assistant}, ...]. Provide EXACTLY ONE of `text`, `turns` or `file` — passing more than one is an error, and so is passing none. Use this when the exchange itself is worth preserving; when only the conclusion matters, prefer `text` with the distilled fact."
+          },
+          "user_name": {
+            "type": "string",
+            "description": "What to call the user in the stored conversation (default: 'User'). Set it when you know their actual name, so extracted facts read as being about a person rather than about an anonymous participant. Applies to `turns` only."
+          },
+          "custom_instructions": {
+            "type": "string",
+            "maxLength": 4000,
+            "description": "Memory extraction instructions. Caller text replaces the MCP default. Do not send this with infer false or with kind knowledge. Maximum 4000 characters."
+          },
+          "graph": {
+            "type": "object",
+            "properties": {
+              "entities": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string"
+                    },
+                    "type": {
+                      "type": "string"
+                    },
+                    "namespace": {
+                      "type": "string"
+                    },
+                    "identifier": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "type"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "relations": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "source": {
+                      "type": "string"
+                    },
+                    "target": {
+                      "type": "string"
+                    },
+                    "predicate": {
+                      "type": "string"
+                    },
+                    "context": {
+                      "type": "string"
+                    },
+                    "temporal_details": {
+                      "$ref": "#/properties/metadata/additionalProperties"
+                    }
+                  },
+                  "required": [
+                    "source",
+                    "target",
+                    "predicate"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": [
+              "entities",
+              "relations"
+            ],
+            "additionalProperties": false,
+            "description": "Caller-supplied graph for this item, as {entities, relations}. MCP keys the API graph payload by the item's source_id and generates an id when needed."
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "text": {
+                  "type": "string",
+                  "maxLength": 1000000
+                },
+                "turns": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/properties/turns/items"
+                  },
+                  "minItems": 1,
+                  "maxItems": 500
+                },
+                "title": {
+                  "$ref": "#/properties/title"
+                },
+                "source_id": {
+                  "$ref": "#/properties/source_id"
+                },
+                "infer": {
+                  "$ref": "#/properties/infer"
+                },
+                "is_markdown": {
+                  "$ref": "#/properties/is_markdown"
+                },
+                "user_name": {
+                  "type": "string"
+                },
+                "custom_instructions": {
+                  "$ref": "#/properties/custom_instructions"
+                },
+                "graph": {
+                  "$ref": "#/properties/graph"
+                },
+                "metadata": {
+                  "$ref": "#/properties/metadata"
+                },
+                "additional_metadata": {
+                  "$ref": "#/properties/additional_metadata"
+                },
+                "relations": {
+                  "$ref": "#/properties/relations"
+                },
+                "evidence_kind": {
+                  "$ref": "#/properties/evidence_kind"
+                },
+                "evidence_subject": {
+                  "$ref": "#/properties/evidence_subject"
+                },
+                "observation_date": {
+                  "$ref": "#/properties/observation_date"
+                }
+              },
+              "additionalProperties": false
+            },
+            "minItems": 1,
+            "maxItems": 100,
+            "description": "Batch of 1 to 100 same-kind items. Each item requires exactly one of text or turns. Do not combine items with top-level text or turns."
+          },
+          "app_knowledge": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "description": {
+                  "type": "string"
+                },
+                "url": {
+                  "type": "string"
+                },
+                "timestamp": {
+                  "type": "string"
+                },
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "email",
+                    "message",
+                    "ticket",
+                    "knowledge_base",
+                    "comment",
+                    "meeting",
+                    "custom"
+                  ]
+                },
+                "provider": {
+                  "type": "string"
+                },
+                "external_id": {
+                  "type": "string"
+                },
+                "fields": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "$ref": "#/properties/metadata/additionalProperties"
+                  }
+                },
+                "metadata": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "$ref": "#/properties/metadata/additionalProperties"
+                  }
+                },
+                "additional_metadata": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "$ref": "#/properties/metadata/additionalProperties"
+                  }
+                },
+                "attachments": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": {
+                      "$ref": "#/properties/metadata/additionalProperties"
+                    }
+                  }
+                },
+                "relations": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/properties/relations"
+                    },
+                    {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": {
+                          "$ref": "#/properties/metadata/additionalProperties"
+                        }
+                      }
+                    }
+                  ]
+                },
+                "acl": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 256
+                  },
+                  "minItems": 1,
+                  "maxItems": 1000,
+                  "description": "Principals that can read this item. Omit acl for unrestricted access. Send [\"__private__\"] for private storage; an empty list is refused. Re-ingest replaces the old access list. A normal API-key read with no acl filter still sees the item."
+                }
+              },
+              "required": [
+                "kind",
+                "fields"
+              ],
+              "additionalProperties": false
+            },
+            "minItems": 1,
+            "maxItems": 100,
+            "description": "Structured app items such as email, messages, tickets, pages, comments, or meetings. Use text with kind knowledge for a plain document. App knowledge works only in split databases. Each item can include its app fields and an access list."
+          },
+          "file": {
+            "type": "object",
+            "properties": {
+              "filename": {
+                "type": "string",
+                "minLength": 1
+              },
+              "content_base64": {
+                "type": "string"
+              },
+              "path": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "additionalProperties": false,
+            "description": "A file to ingest as a knowledge document: PDF, Word (.doc/.docx), PowerPoint (.ppt/.pptx), Excel/CSV, OpenDocument, Pages/Numbers/Keynote, images (OCR) or text. Give `filename` with its real extension; the document's title is `title` if you set it, else the filename. Pass EITHER `content_base64`, the file's bytes as base64, AT MOST 8 MB per file, OR `path`, an absolute path to the file on this machine, AT MOST 50 MB, which works on the local (stdio) server only; the hosted server cannot read your disk. For a file above the inline limit, use the REST upload API or the local path option. Use instead of `text` and `turns`; `source_id` sets the document's id and `overwrite` applies as usual."
+          },
+          "record_type": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "description": {
+                    "type": "string",
+                    "maxLength": 500
+                  },
+                  "fields": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "additionalProperties": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "type": {
+                                  "type": "string",
+                                  "minLength": 1
+                                },
+                                "description": {
+                                  "type": "string",
+                                  "maxLength": 500
+                                },
+                                "required": {
+                                  "type": "boolean"
+                                },
+                                "date_order": {
+                                  "type": "string",
+                                  "enum": [
+                                    "DMY",
+                                    "MDY",
+                                    "YMD"
+                                  ]
+                                },
+                                "enum": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string",
+                                    "maxLength": 100
+                                  },
+                                  "maxItems": 100
+                                }
+                              },
+                              "required": [
+                                "type"
+                              ],
+                              "additionalProperties": false
+                            }
+                          ]
+                        }
+                      },
+                      {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "type": {
+                              "$ref": "#/properties/record_type/anyOf/1/properties/fields/anyOf/0/additionalProperties/anyOf/1/properties/type"
+                            },
+                            "description": {
+                              "$ref": "#/properties/record_type/anyOf/1/properties/fields/anyOf/0/additionalProperties/anyOf/1/properties/description"
+                            },
+                            "required": {
+                              "$ref": "#/properties/record_type/anyOf/1/properties/fields/anyOf/0/additionalProperties/anyOf/1/properties/required"
+                            },
+                            "date_order": {
+                              "$ref": "#/properties/record_type/anyOf/1/properties/fields/anyOf/0/additionalProperties/anyOf/1/properties/date_order"
+                            },
+                            "enum": {
+                              "$ref": "#/properties/record_type/anyOf/1/properties/fields/anyOf/0/additionalProperties/anyOf/1/properties/enum"
+                            },
+                            "name": {
+                              "type": "string",
+                              "minLength": 1
+                            }
+                          },
+                          "required": [
+                            "type",
+                            "name"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "minItems": 1,
+                        "maxItems": 64
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "name",
+                  "fields"
+                ],
+                "additionalProperties": false
+              }
+            ],
+            "description": "Optional schema for tables in an uploaded file (preview). Specify a name and fields (e.g. {name: 'transaction', fields: {date: 'date', amount: 'number'}}), or reuse a name already defined in this database. After indexing, call hydradb_inspect to check validation results and PDF extraction coverage."
+          }
+        },
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "hydradb_update",
+      "description": "Edit one existing context item without re-ingesting it. Take the item id from hydradb_query, hydradb_list, or hydradb_inspect; never guess an id.\n\n`database_metadata` and `additional_metadata` MERGE the supplied keys into their existing maps. Database metadata keys must satisfy the collection's schema when it has one. Additional metadata is free-form.\n\n`acl` REPLACES the complete access list rather than merging it. Send every principal that should retain access. Pass `[]` or `null` to make the item private. Pass [\"__public__\"] to make it available to every identified caller. Omit `acl` to leave access unchanged.\n\nThis write is idempotent. If the response reports a partial commit or search-index synchronization failure, retry the identical request to converge it.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The existing context id to edit. Copy it from hydradb_query, hydradb_list, or hydradb_inspect; never construct one."
+          },
+          "database_metadata": {
+            "type": "object",
+            "additionalProperties": {},
+            "description": "Keys to merge into database_metadata. Existing keys not named here stay unchanged. Keys must satisfy the collection schema when one exists."
+          },
+          "additional_metadata": {
+            "type": "object",
+            "additionalProperties": {},
+            "description": "Free-form keys to merge into additional_metadata. Existing keys not named here stay unchanged."
+          },
+          "acl": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The complete replacement ACL. Pass all principals that should retain access. [] or null makes the item private; [\"__public__\"] makes it public to identified callers; omit acl to leave access unchanged."
+          },
+          "database": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Database to target. Omit it for this connection's default. hydradb_databases lists names."
+          },
+          "collection": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Collection to target. Omit it for this connection's default (see COLLECTIONS in the server instructions). hydradb_list_collections lists names."
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": true,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "hydradb_list",
+      "description": "Enumerate what is stored in Hydra DB — every memory (kind: \"memory\"), every knowledge source (kind: \"knowledge\"), or both in one page (kind: \"all\"). Memories and knowledge are SEPARATE corpora: listing one tells you nothing about the other, so use \"all\" (or call twice) to see everything.\n\nUse it for inventory questions (\"what do you remember about me?\", \"which documents are indexed?\") and to obtain ids. For \"what do you know about X\", use hydradb_query instead — listing everything and reading it is far more expensive and loses relevance ranking.\n\nDIRECT LOOKUP BY PROVIDER ID OR EXACT URL: when the user gives a document's originating-system id or its full link (a Confluence page id such as the 123456 in .../pages/123456/..., a Jira key, a Drive file id, or the complete canonical URL), first use kind: \"knowledge\" with `external_id` (or `url`) to resolve matching sources, then hydradb_inspect the selected source or pass its id to hydradb_query `source_ids` to search within it. Both match EXACTLY: `external_id` is the stored provider id, `url` is the whole stored URL (no prefix, no partial, no URL normalization or live web fetch). Multiple selectors are combined with AND, not alternatives. Multiple sources may match: inspect the candidates rather than assuming uniqueness. These are identity lookups, not name search — there is no title/name selector here, so a document known only by its human title is still found with hydradb_query (semantic) or its `titles` filter, not with this tool.\n\nResults are paginated: the response says how many of the total it showed and how to reach the rest. An empty `external_id`/`url` lookup means no visible match on this page in the resolved scope, not proof that the document was never ingested. Never silently drop a requested filter.\n\nINDEXED DIRECT CHILDREN: pass `parent_external_id` (the provider parent id, NOT its Hydra DB source id), `provider` and `connector_id`, with kind: \"knowledge\". Resolve the parent first and copy its stored connector id; never guess it. Follow `next_args` while `has_more` is true, then each child's `children_args` for descendants, tracking visited ids. This reads indexed metadata, not the live provider tree, so children can be missing. Keep `resolved_scope` and the caller ACL on every follow-up call; no scope is inherited.\n\nFILTERS AND SHAPE: `metadata` and `additional_metadata` narrow the listing to items whose stored metadata matches exactly ({key: value}, all keys must match). `include_fields` returns only the named fields for each row (use it to SEE metadata in the listing). `group_threads` folds comments and replies under the item they belong to instead of listing them as separate rows.\n\nMemory rows come back as [id] content. Knowledge and \"all\" rows as [id] — title (type), with no content — pass an id to hydradb_inspect for the text.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "memory",
+              "knowledge",
+              "all"
+            ],
+            "description": "Which family to list: 'memory' (stored memories), 'knowledge' (ingested sources), or 'all' (both in one page, rendered as source rows). REQUIRED. Use 'all' for a complete inventory in one pass; use 'memory' for memory ids and titles (hydradb_inspect reads a memory's text)."
+          },
+          "ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Optional array of specific source IDs to filter by. If omitted, lists all sources."
+          },
+          "source_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Deprecated alias for `ids`."
+          },
+          "external_id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Exact, case-sensitive id from the ORIGINATING system (Confluence page id, Jira key, Drive file id, GitHub owner/repo:path), not a Hydra DB id. kind knowledge only. See DIRECT LOOKUP in this tool's description."
+          },
+          "parent_external_id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "List the indexed DIRECT children of this originating-system parent id. Needs kind knowledge, `provider` and `connector_id`. See INDEXED DIRECT CHILDREN in this tool's description."
+          },
+          "connector_id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Exact connector id (additional_metadata.connector_id), copied from a resolved source; never guessed. Required with parent_external_id; optional otherwise. kind knowledge only."
+          },
+          "url": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Exact original URL stored at ingest; no prefix or partial match, no web fetch. kind knowledge only. Prefer `external_id` when you have a provider id."
+          },
+          "provider": {
+            "type": "string",
+            "minLength": 1,
+            "description": "One connector provider (e.g. \"confluence\", \"jira\"). kind knowledge only. It does not identify a unique source or site by itself."
+          },
+          "page": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Which page of results to return, 1-indexed (default: 1). The response reports how many of the total it showed; pass the next page to continue rather than assuming the first page is everything."
+          },
+          "page_size": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "description": "How many items to return per page (1-100). Defaults to the server's page size. Raise it to see more at once; lower it to keep the response small."
+          },
+          "metadata": {
+            "type": "object",
+            "additionalProperties": {
+              "type": [
+                "string",
+                "number",
+                "boolean",
+                "null"
+              ]
+            },
+            "description": "Exact-match filter on each item's `metadata`, as {key: value} — the keys set at ingest (e.g. {\"project\": \"hydradb\"}). Several keys must all match."
+          },
+          "additional_metadata": {
+            "$ref": "#/properties/metadata",
+            "description": "Exact-match filter on each item's `additional_metadata`, as {key: value} — the per-document metadata connectors and ingest callers attach. Several keys must all match."
+          },
+          "include_fields": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "title",
+                "type",
+                "description",
+                "note",
+                "timestamp",
+                "relations",
+                "metadata",
+                "additional_metadata",
+                "context_category"
+              ]
+            },
+            "minItems": 1,
+            "description": "Return only these fields for each row, plus its id: title, type, description, note, timestamp, relations, metadata, additional_metadata, context_category. Use it to see metadata in the listing, or to keep rows small. Knowledge and 'all' listings only; content is never listed, use hydradb_inspect for it."
+          },
+          "group_threads": {
+            "type": "boolean",
+            "description": "Fold comment and reply rows under the item they belong to (a Jira issue's comments, a Slack thread's replies), newest first, instead of listing each as its own row (default false). Knowledge and 'all' listings only."
+          },
+          "acl": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Principals to answer as (RBAC): emails, `domain:<host>` or `group:<provider>:<id>`. Omit it to read all this key can reach. Rules: SHARED PARAMETERS in the server instructions."
+          },
+          "database": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Database to target. Omit it for this connection's default. hydradb_databases lists names."
+          },
+          "collection": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Collection to target. Omit it for this connection's default (see COLLECTIONS in the server instructions). hydradb_list_collections lists names."
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "hydradb_inspect",
+      "description": "Fetch the full original content of ONE stored item by its id. Use it after hydradb_query or hydradb_list when a truncated chunk or listing row is not enough and you need the whole document.\n\nThe id is the value shown as `[id: …]` in hydradb_query results and in [brackets] in hydradb_list output. A shown id that starts with a double quote is a JSON string: decode it to get the exact id. Any other id is exact as shown. Ids are not guessable — take one from those tools rather than constructing it.\n\nKeep the returned database, collection and caller ACL on every follow-up; scope is never inherited from an earlier tool call. Long sources come back in slices of at most 20000 UTF-16 code units. Follow structured `next_args` (or the text offset) until `has_more` is false; `complete` means THIS response contains the whole text, not that earlier slices were read. A 125000-character source needs seven default-size calls. Each call re-fetches current content; compare `content_sha256` across slices and restart if it changes. Reading an index does not read the documents it links to. Binary sources are never inlined — you get their type and size, and `mode: \"url\"` returns a download link.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The source ID to fetch content for"
+          },
+          "source_id": {
+            "type": "string",
+            "description": "Deprecated alias for `id`."
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "content",
+              "url",
+              "both"
+            ],
+            "description": "'content' (default) returns the text — normally what you want. 'url' returns a short-lived presigned download link INSTEAD of the text, for binary sources or when handing the user a download. 'both' returns text and link."
+          },
+          "offset": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Character offset to start reading from (default: 0). Long sources are returned in slices; the response says where it stopped and what offset to pass next."
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 20000,
+            "description": "Maximum characters of text to return (default and maximum: 20000). Lower it when you only need the beginning of a long document."
+          },
+          "expiry_seconds": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "How long the download link stays valid, in seconds. Only meaningful with mode 'url' or 'both'; ignored otherwise."
+          },
+          "acl": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Principals to answer as (RBAC): emails, `domain:<host>` or `group:<provider>:<id>`. Omit it to read all this key can reach. Rules: SHARED PARAMETERS in the server instructions."
+          },
+          "database": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Database to target. Omit it for this connection's default. hydradb_databases lists names."
+          },
+          "collection": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Collection to target. Omit it for this connection's default (see COLLECTIONS in the server instructions). hydradb_list_collections lists names."
+          }
+        },
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "hydradb_subgraph",
+      "description": "Return the connected subgraph of ONE stored item: every item reachable from it through item-level links — explicit relations declared at ingest, the thread it belongs to, and parent/child hierarchy — traversed breadth-first up to `depth` hops. Use it after hydradb_query or hydradb_list when a single result is not enough and you need what surrounds it: the rest of a Slack thread, the replies under a ticket, the documents a page links to.\n\nEach member carries its id, title, depth from the start item (0 is the item itself) and how it was reached: the mechanism (`same_thread`, `parent`, `child`, or a `relates_to` type such as `reply_to`) and the id of the member it was reached from, so the list is also a tree. Pass any member's id to hydradb_inspect for its full content. The response also lists the relations among the members and the structural graph around them — the entities, comments, attachments and people attached to each — but NOT the chunk-level entity relations hydradb_query returns; those are a different read.\n\nAn id nothing links to returns just that item. An unknown id returns an empty result, not an error. `is_truncated` means `max_sources` clipped the traversal; `max_depth_reached` says how far it got.\n\nRead-only; never changes anything.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The id of the item to start from — the value shown as [id: …] in hydradb_query results or in [brackets] in hydradb_list output."
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "memory",
+              "knowledge"
+            ],
+            "description": "Which family the id belongs to: 'knowledge' or 'memory'. The two graphs are separate. Leave it unset for an id from hydradb_query or hydradb_list: the tool looks in knowledge, and when the id is not there it looks in memory and says which one it found."
+          },
+          "depth": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 10,
+            "description": "How many hops to traverse from the item (default 5, max 10). 1 is its direct links only; larger values reach further along threads and hierarchies."
+          },
+          "max_sources": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000,
+            "description": "Cap on members returned (default 200). The result says when this clipped the traversal."
+          },
+          "acl": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Principals to answer as (RBAC): emails, `domain:<host>` or `group:<provider>:<id>`. Omit it to read all this key can reach. Rules: SHARED PARAMETERS in the server instructions."
+          },
+          "database": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Database to target. Omit it for this connection's default. hydradb_databases lists names."
+          },
+          "collection": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Collection to target. Omit it for this connection's default (see COLLECTIONS in the server instructions). hydradb_list_collections lists names."
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "hydradb_relations",
+      "description": "Read the knowledge-graph relations Hydra DB extracted from stored content: (entity) —predicate→ (entity) triplets such as (Alice) —works_at→ (Acme), each with the passage that evidences it. Pass `id` for the relations of one item, or omit it for the whole collection.\n\nUse it to see what the graph knows about a document or a collection as a whole. For \"what do you know about X\", use hydradb_query instead — it already attaches the relevant graph paths to its results. For the items connected to one item (its thread, replies, links), use hydradb_subgraph.\n\nResults are paged, newest first. Follow `next_args` (or pass `next_cursor` as `cursor`) while `has_more` is true. `truncated` true with `has_more` false means more relations exist but the server gave no cursor, so the list stops there; the text says what can still help (a larger `limit`, or an `id` to narrow). Two entities can have more than one relation; each is its own row. `limit` counts entity pairs, and relations with the same timestamp are always on one page, so a page can hold more than `limit` relations. An item with no extracted relations returns an empty list, not an error.\n\nRead-only; never changes anything.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The item whose graph relations to read — the value shown as [id: …] in hydradb_query or in [brackets] in hydradb_list output. Omit it to read the relations of the whole collection."
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "memory",
+              "knowledge"
+            ],
+            "description": "Which graph to read: 'knowledge' or 'memory'. The two graphs are separate. Leave it unset for an id from hydradb_query or hydradb_list: the tool reads the knowledge graph, and when that has nothing for the id it reads the memory graph and says so. Without an id, unset reads the knowledge graph only; pass 'memory' for the memory graph."
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 200,
+            "description": "How many entity pairs to read (1-200, default 50). Every relation of a pair is returned, so there can be more relations than this. The result says when more exist and which `cursor` reads the next page."
+          },
+          "cursor": {
+            "type": "number",
+            "description": "Where to continue from: the `next_cursor` the previous call returned. Omit it for the first page."
+          },
+          "acl": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Principals to answer as (RBAC): emails, `domain:<host>` or `group:<provider>:<id>`. Omit it to read all this key can reach. Rules: SHARED PARAMETERS in the server instructions."
+          },
+          "database": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Database to target. Omit it for this connection's default. hydradb_databases lists names."
+          },
+          "collection": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Collection to target. Omit it for this connection's default (see COLLECTIONS in the server instructions). hydradb_list_collections lists names."
+          }
+        },
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "hydradb_delete",
+      "description": "Permanently remove one memory or one knowledge source from Hydra DB by id. This cannot be undone; there is no trash.\n\nTake the id from hydradb_query or hydradb_list — never guess one. Confirm with the user before deleting anything they did not name: \"forget that I use vim\" authorises deleting that memory; \"clean up my memories\" authorises nothing until they have seen the list.\n\n`kind` must match the family the id belongs to. A knowledge source id passed with kind \"memory\" reports that nothing was deleted while the source is still there.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1,
+            "description": "The IDs to delete. Accepts several at once — cleaning up N stale entries is one call, not N. Each is reported separately, and the response says how many were actually removed. This is irreversible."
+          },
+          "id": {
+            "type": "string",
+            "description": "A single ID to delete. Prefer `ids` when removing more than one."
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "memory",
+              "knowledge"
+            ],
+            "description": "Which context family the ID belongs to: 'memory' or 'knowledge' (default: 'memory')"
+          },
+          "database": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Database to target. Omit it for this connection's default. hydradb_databases lists names."
+          },
+          "collection": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Collection to target. Omit it for this connection's default (see COLLECTIONS in the server instructions). hydradb_list_collections lists names."
+          }
+        },
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": true,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "hydradb_feedback",
+      "description": "Record whether a hydradb_query result was actually useful. Correlated to that query by its `request_id`, which hydradb_query prints at the end of its output — copy it verbatim; it cannot be guessed or reconstructed.\n\nSend this when a result was wrong, incomplete, or notably good, and when you know what the right answer was: `ground_truth_answer` is the response a correct system would have given, and `ground_truth_source_ids` are the sources that actually contain it. Those are machine-checkable, so they are worth far more than prose — they turn one submission into a retrieval judgement (did the query surface these, at what rank, at all?).\n\nFeedback never changes the result of the query it describes, and never alters stored data. Send text, ground truth, or both — a submission with neither records nothing and is refused.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "request_id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The `request_id` of the query being rated, exactly as hydradb_query printed it. A UUID. Required — feedback with no request to attach to is refused."
+          },
+          "feedback": {
+            "type": "string",
+            "maxLength": 8000,
+            "description": "What was wrong, missing, or good, in plain words. Be specific: \"the top three chunks were about onboarding, not billing\" is actionable, \"bad results\" is not. Up to 8000 characters."
+          },
+          "rating": {
+            "type": "string",
+            "enum": [
+              "positive",
+              "negative",
+              "neutral"
+            ],
+            "description": "Coarse signal alongside the text: positive, negative, or neutral. Optional — leaving it off is its own state (prose with no rating) and is not the same as rating it neutral."
+          },
+          "ground_truth_answer": {
+            "type": "string",
+            "maxLength": 8000,
+            "description": "The answer a correct system would have produced from the retrieved context. Up to 8000 characters."
+          },
+          "ground_truth_source_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 256
+            },
+            "description": "Ids of the sources that actually contain the answer — the [id: …] values from query results. Up to 100; duplicates are dropped."
+          },
+          "metadata": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string",
+              "maxLength": 512
+            },
+            "propertyNames": {
+              "maxLength": 64
+            },
+            "description": "Small string map of your own labels for later filtering, e.g. an eval run name. Up to 20 entries."
+          },
+          "database": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Database to target. Omit it for this connection's default. hydradb_databases lists names."
+          },
+          "collection": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Collection to target. Omit it for this connection's default (see COLLECTIONS in the server instructions). hydradb_list_collections lists names."
+          }
+        },
+        "required": [
+          "request_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "hydradb_status",
+      "description": "Check whether ingested sources have finished indexing. Ingestion is asynchronous: hydradb_ingest returns as soon as the source is queued, and the content is not searchable until the vector index is written. `queued` and `processing` are not searchable yet. `graph_creation` IS searchable: hydradb_query finds the item, and only its graph relations are still being built. `completed` and `errored` are final. Use this after ingesting when you need to confirm the write landed — an empty hydradb_query result shortly after an ingest usually means 'still indexing', not 'the save failed'.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1,
+            "description": "The source IDs to check, as returned by hydradb_ingest."
+          },
+          "database": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Database to target. Omit it for this connection's default. hydradb_databases lists names."
+          },
+          "collection": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Collection to target. Omit it for this connection's default (see COLLECTIONS in the server instructions). hydradb_list_collections lists names."
+          }
+        },
+        "required": [
+          "ids"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "hydradb_databases",
+      "description": "List the databases this connection can address, with the default marked. Use it before passing `database` to another tool, when the user asks which databases exist, or when a call was refused for naming a database this connection is confined to. If the list has one entry, that is the only database this connection may use.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "hydradb_database_create",
+      "description": "Create a database. Creation is asynchronous: after this accepts the request, poll hydradb_database_readiness until ready_for_ingestion is true. An OAuth connection confined to named databases may create only a name already approved for that connection.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "database": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255,
+            "pattern": "^[a-z0-9_-]+$",
+            "description": "New database name. Required. Use only lowercase letters, digits, '-' and '_', at most 255 characters. On a confined OAuth connection, this name must already be in hydradb_databases."
+          },
+          "embeddings_dimension": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Embedding vector dimension. Omit it to use Hydra DB's default. Set it only when the embedding model requires a specific dimension."
+          },
+          "database_metadata_schema": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "New metadata key. Required and immutable after creation. Use a stable snake_case name that callers can later use in exact-match metadata filters."
+                },
+                "data_type": {
+                  "type": "string",
+                  "enum": [
+                    "BOOL",
+                    "INT8",
+                    "INT16",
+                    "INT32",
+                    "INT64",
+                    "FLOAT",
+                    "DOUBLE",
+                    "VARCHAR",
+                    "JSON"
+                  ],
+                  "description": "Stored field type: BOOL, INT8, INT16, INT32, INT64, FLOAT, DOUBLE, VARCHAR, or JSON. Choose VARCHAR for text and set max_length when a smaller limit is useful."
+                },
+                "max_length": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "description": "Maximum VARCHAR length in bytes. Use it only with data_type VARCHAR."
+                },
+                "enable_match": {
+                  "type": "boolean",
+                  "description": "Enable exact-match filtering on this field. Set true for keys an agent will use in metadata_filters."
+                },
+                "enable_dense_embedding": {
+                  "type": "boolean",
+                  "description": "Enable dense semantic search over this field. Use it only for natural-language text that should affect semantic retrieval."
+                },
+                "enable_sparse_embedding": {
+                  "type": "boolean",
+                  "description": "Enable BM25 sparse search over this field. Use it for text where exact terms should affect ranking."
+                }
+              },
+              "required": [
+                "name",
+                "data_type"
+              ],
+              "additionalProperties": false
+            },
+            "description": "Metadata fields to create with the database. Field names and types cannot later be removed, renamed, or changed."
+          }
+        },
+        "required": [
+          "database"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "hydradb_database_delete",
+      "description": "Permanently delete a database and all data inside it. This cannot be undone. Confirm the exact name with hydradb_databases. The connection's own default database is refused because deleting it would break the active connection.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "database": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Database to delete. Required. It cannot be this connection's default database."
+          }
+        },
+        "required": [
+          "database"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": true,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "hydradb_database_readiness",
+      "description": "Check database provisioning. Poll this after creating a database and wait for ready_for_ingestion before ingesting or querying.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "database": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Database name. Omit it to use this connection's default database. Use hydradb_databases to discover valid names."
+          }
+        },
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "hydradb_database_stats",
+      "description": "Get database-wide row counts for knowledge and memory. A row is one stored CHUNK, not one document or memory: one long document is many rows. Use it for the size of a database. To count documents or memories, use the `total` of hydradb_list. Unlike collection discovery, this tool fails if stats are unavailable.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "database": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Database name. Omit it to use this connection's default database. Use hydradb_databases to discover valid names."
+          }
+        },
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "hydradb_database_schema_inspect",
+      "description": "Read the metadata keys declared for a database. Use this before building metadata filters or adding fields, so you know the valid key names and stored types.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "database": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Database name. Omit it to use this connection's default database. Use hydradb_databases to discover valid names."
+          }
+        },
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "hydradb_database_schema_update",
+      "description": "Update a database metadata schema by adding fields. The update is additive only: existing fields cannot be deleted, renamed, or retyped. Read the current schema with hydradb_database_schema_inspect first and add only missing fields.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "database": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Database name. Omit it to use this connection's default database. Use hydradb_databases to discover valid names."
+          },
+          "add_fields": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "New metadata key. Required and immutable after creation. Use a stable snake_case name that callers can later use in exact-match metadata filters."
+                },
+                "data_type": {
+                  "type": "string",
+                  "enum": [
+                    "BOOL",
+                    "INT8",
+                    "INT16",
+                    "INT32",
+                    "INT64",
+                    "FLOAT",
+                    "DOUBLE",
+                    "VARCHAR",
+                    "JSON"
+                  ],
+                  "description": "Stored field type: BOOL, INT8, INT16, INT32, INT64, FLOAT, DOUBLE, VARCHAR, or JSON. Choose VARCHAR for text and set max_length when a smaller limit is useful."
+                },
+                "max_length": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "description": "Maximum VARCHAR length in bytes. Use it only with data_type VARCHAR."
+                },
+                "enable_match": {
+                  "type": "boolean",
+                  "description": "Enable exact-match filtering on this field. Set true for keys an agent will use in metadata_filters."
+                },
+                "enable_dense_embedding": {
+                  "type": "boolean",
+                  "description": "Enable dense semantic search over this field. Use it only for natural-language text that should affect semantic retrieval."
+                },
+                "enable_sparse_embedding": {
+                  "type": "boolean",
+                  "description": "Enable BM25 sparse search over this field. Use it for text where exact terms should affect ranking."
+                }
+              },
+              "required": [
+                "name",
+                "data_type"
+              ],
+              "additionalProperties": false
+            },
+            "minItems": 1,
+            "description": "One or more new metadata fields. Required. Repeating an existing field can fail with a conflict."
+          }
+        },
+        "required": [
+          "add_fields"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "hydradb_list_collections",
+      "description": "List the collections (sub-tenants) inside a database, with this connection's default marked and the database's corpus sizes. Collections partition a database by use case and are created implicitly when data is first ingested under a new name — so this is how you find out where to look or where to write.\n\nWhen the connection has a default, calls use it unless you pass `collection`; an empty search result can still mean the data lives in another collection. When it has NO default, YOU decide the scope per request: pick the collection whose purpose matches the question, and on hydradb_query pass `collections` to search several at once when the answer could live in more than one. Call it once when you need it; there is no need to call it before every request. Also use it before hydradb_delete_collection so you delete a name that actually exists.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "database": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Database to target. Omit it for this connection's default. hydradb_databases lists names."
+          }
+        },
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "hydradb_delete_collection",
+      "description": "Permanently remove one collection and every memory, knowledge source, and graph node inside it. The parent database is left intact. This cannot be undone; there is no trash.\n\nConfirm with the user before deleting a collection they did not name. Take the collection name from hydradb_list_collections — do not guess one.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "collection": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The collection (sub-tenant) to delete. Required. Take it from hydradb_list_collections."
+          },
+          "database": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Database to target. Omit it for this connection's default. hydradb_databases lists names."
+          }
+        },
+        "required": [
+          "collection"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": true,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "hydradb_connector_provider_list",
+      "description": "List the connector providers HydraDB supports, such as slack, github, linear, notion, or gmail. Use hydradb_connector_provider_inspect for one provider's setup details.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "hydradb_connector_provider_inspect",
+      "description": "Read one provider's setup guide and credential field schema. The schema describes fields only. Never put credential values in MCP tool arguments or chat.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "provider": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Provider identifier from hydradb_connector_provider_list, such as slack or gmail."
+          }
+        },
+        "required": [
+          "provider"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "hydradb_connector_list",
+      "description": "List connected data sources visible to this connection. Database-confined OAuth connections only see connectors assigned to an allowed database; org-wide connectors with no database stay hidden.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "provider": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Optional provider identifier used to narrow the list."
+          },
+          "include_health": {
+            "type": "boolean",
+            "description": "Set true to include current connector health and plan-limit information."
+          }
+        },
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "hydradb_connector_inspect",
+      "description": "Read one connector's configuration and lifecycle. Take connector_id from hydradb_connector_list; never invent it.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "connector_id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Connector identifier from hydradb_connector_list."
+          }
+        },
+        "required": [
+          "connector_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "hydradb_connector_health",
+      "description": "Explain connector and resource sync health in plain words. This separates current sync activity, the latest attempt, the last successful sync, retryability, required action, and permission warnings.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "connector_id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Connector identifier from hydradb_connector_list."
+          }
+        },
+        "required": [
+          "connector_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "hydradb_connector_connect",
+      "description": "Return the HydraDB dashboard link that securely connects one provider. The provider must be one hydradb_connector_provider_list returns. This tool never accepts provider credentials and does not create the connector itself.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "provider": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100,
+            "description": "Provider identifier from hydradb_connector_provider_list. The dashboard collects credentials outside model context."
+          }
+        },
+        "required": [
+          "provider"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "hydradb_connector_reconnect",
+      "description": "Return the HydraDB dashboard link for replacing one connector's provider credentials. Open it, then select Reconnect in the connector drawer. This tool never accepts or changes credentials.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "connector_id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Connector identifier from hydradb_connector_list."
+          }
+        },
+        "required": [
+          "connector_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "hydradb_connector_update",
+      "description": "Update noncredential connector settings. Set custom_instructions, sync_interval_seconds, or both. To replace credentials, use hydradb_connector_reconnect.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "connector_id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Connector identifier from hydradb_connector_list."
+          },
+          "custom_instructions": {
+            "type": "string",
+            "maxLength": 4000,
+            "description": "Connector-level ingestion instructions. Send an empty string to clear them."
+          },
+          "sync_interval_seconds": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Scheduled sync interval in seconds. Send 0 to use the provider default."
+          }
+        },
+        "required": [
+          "connector_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": true,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "hydradb_connector_delete",
+      "description": "Permanently delete one connector and its configured resources. This action is irreversible.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "connector_id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Connector identifier from hydradb_connector_list."
+          }
+        },
+        "required": [
+          "connector_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": true,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "hydradb_connector_sync",
+      "description": "Start a connector sync. Use hydradb_connector_health to monitor the accepted run.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "connector_id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Connector identifier from hydradb_connector_list."
+          }
+        },
+        "required": [
+          "connector_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "hydradb_connector_pause",
+      "description": "Pause scheduled and manual syncing for one connector.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "connector_id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Connector identifier from hydradb_connector_list."
+          }
+        },
+        "required": [
+          "connector_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "hydradb_connector_resume",
+      "description": "Resume syncing for one paused connector.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "connector_id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Connector identifier from hydradb_connector_list."
+          }
+        },
+        "required": [
+          "connector_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "hydradb_connector_discover",
+      "description": "List resources available upstream in the connected provider account, whether or not they are added to HydraDB. Continue with next_cursor while has_more is true. Use hydradb_connector_resource_list for the resources already added.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "connector_id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Connector identifier from hydradb_connector_list."
+          },
+          "cursor": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Opaque next_cursor returned by the previous discovery page."
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "description": "Maximum resources to request on this page, from 1 through 100."
+          }
+        },
+        "required": [
+          "connector_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "hydradb_connector_resource_list",
+      "description": "List the resources already added to one connector. A database-confined OAuth connection only receives resources whose effective destination database is allowed. Use hydradb_connector_discover for what is available upstream.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "connector_id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Connector identifier from hydradb_connector_list."
+          }
+        },
+        "required": [
+          "connector_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "hydradb_connector_resource_add",
+      "description": "Add one or more discovered resources to a connector and start syncing them. Resources not in the list stay unchanged. Sending a resource that is already added replaces its routing, access, metadata, and instructions with the values sent.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "connector_id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Connector identifier from hydradb_connector_list."
+          },
+          "resources": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "resource_id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "Resource identifier from hydradb_connector_discover."
+                },
+                "resource_type": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "Provider resource type from discovery."
+                },
+                "display_name": {
+                  "type": "string",
+                  "description": "Human-readable resource name."
+                },
+                "database_override": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "Optional destination database override."
+                },
+                "collection_override": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "Optional destination collection override."
+                },
+                "acl": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "description": "Principals allowed to read synced objects. An empty list allows nobody."
+                },
+                "custom_instructions": {
+                  "type": "string",
+                  "maxLength": 4000,
+                  "description": "Resource-specific ingestion instructions."
+                },
+                "metadata": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "anyOf": [
+                      {
+                        "type": [
+                          "string",
+                          "number",
+                          "boolean",
+                          "null"
+                        ]
+                      },
+                      {
+                        "type": "array",
+                        "items": {
+                          "$ref": "#/properties/resources/items/properties/metadata/additionalProperties/anyOf/0"
+                        }
+                      },
+                      {
+                        "type": "object",
+                        "additionalProperties": {
+                          "$ref": "#/properties/resources/items/properties/metadata/additionalProperties/anyOf/0"
+                        },
+                        "propertyNames": {
+                          "minLength": 1,
+                          "pattern": "^(?!.*(?:token|secret|password|passphrase|credential|authorization|api[_-]?key|(?:private|ssh|signing|access)[_-]?key|keypair|headers?|body)).+$"
+                        }
+                      }
+                    ]
+                  },
+                  "propertyNames": {
+                    "minLength": 1,
+                    "pattern": "^(?!.*(?:token|secret|password|passphrase|credential|authorization|api[_-]?key|(?:private|ssh|signing|access)[_-]?key|keypair|headers?|body)).+$"
+                  },
+                  "description": "Safe metadata merged into every synced object."
+                },
+                "additional_metadata": {
+                  "$ref": "#/properties/resources/items/properties/metadata",
+                  "description": "Safe additional metadata merged into every synced object."
+                },
+                "sync_mode": {
+                  "type": "string",
+                  "enum": [
+                    "rescan",
+                    "new_only"
+                  ],
+                  "description": "Use rescan to read the resource again, or new_only to continue from new records."
+                }
+              },
+              "required": [
+                "resource_id"
+              ],
+              "additionalProperties": false
+            },
+            "minItems": 1,
+            "description": "Resources from hydradb_connector_discover to add. Each destination must be allowed by this connection."
+          },
+          "lookback_days": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Days of history for the first sync."
+          },
+          "full_visibility_roles": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "description": "HubSpot roles whose members can see all records."
+          },
+          "table_configs": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "table": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "BigQuery table identifier."
+                },
+                "replication_key": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "Column used to select new or changed rows. Do not combine with change_history."
+                },
+                "change_history": {
+                  "type": "string",
+                  "enum": [
+                    "appends",
+                    "changes"
+                  ],
+                  "description": "Replication behavior when no replication_key exists. Do not combine with replication_key."
+                }
+              },
+              "required": [
+                "table"
+              ],
+              "additionalProperties": false
+            },
+            "description": "BigQuery table replication settings."
+          }
+        },
+        "required": [
+          "connector_id",
+          "resources"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "hydradb_connector_resource_update",
+      "description": "Replace one resource's access rule or ingestion instructions. Access changes can change who reads indexed data.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "connector_id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Connector identifier from hydradb_connector_list."
+          },
+          "resource_id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Resource identifier from hydradb_connector_resource_list."
+          },
+          "acl": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "description": "Replacement access rule. An empty list allows nobody."
+          },
+          "custom_instructions": {
+            "type": "string",
+            "maxLength": 4000,
+            "description": "Replacement resource instructions. An empty string inherits connector instructions."
+          }
+        },
+        "required": [
+          "connector_id",
+          "resource_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": true,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "hydradb_connector_resource_delete",
+      "description": "Permanently remove one resource from a connector. This action is irreversible.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "connector_id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Connector identifier from hydradb_connector_list."
+          },
+          "resource_id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Resource identifier from hydradb_connector_resource_list."
+          }
+        },
+        "required": [
+          "connector_id",
+          "resource_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": true,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "hydradb_graph_query",
+      "description": "Run Cypher against a HydraDB graph collection — reads and writes alike. This is the graph database product: property graphs you model and own end to end, entirely separate from the memory/knowledge corpora that hydradb_query searches.\n\nReads are what a graph is for — multi-hop traversal, variable-length paths, neighbourhood expansion, aggregation over relationships:\n  MATCH (a:Person {name:$n})-[:KNOWS*1..4]->(reach) RETURN DISTINCT reach.name AS name\n  MATCH (p:Person {name:$n})-[:KNOWS]->(nbr) RETURN nbr.name AS neighbor, count(*) AS c\n\nWrites go through this same tool, in the shapes listed below:\n  CREATE INDEX FOR (n:Person) ON (n.id)   (once per label, before a bulk load)\n  UNWIND $rows AS row MERGE (n {id: row.id}) SET n:Person, n.name = row.name\n  UNWIND $edges AS e MATCH (a:Person {id: e.src}) MATCH (b:Person {id: e.dst}) MERGE (a)-[:KNOWS {id: e.id}]->(b)\n\nTHIS TOOL CAN DESTROY DATA. `MATCH (n:Person) DETACH DELETE n` empties a label and removes its relationships; it cannot be undone and there is no trash. Confirm with the user before running anything destructive they did not explicitly ask for, and write through the two batches above: a retried batch changes nothing, while a retried CREATE can duplicate.\n\nAlways pass user data through `params` rather than building it into the query string: parameters are bound safely and keep query plans cacheable.\n\nALIAS EVERYTHING you intend to read — `RETURN n.name AS name`. Unaliased expressions are keyed by their raw expression text.\n\nHydraDB does NOT cap results: the server computes and sends every row the query returns (a million-row RETURN is about 12 MB and takes seconds). This tool shows at most `max_rows` rows (default 100) and about 20,000 characters, says how many it left out, and refuses to read a response larger than 16 MB. To bound the work itself, put LIMIT in the Cypher, and page with `ORDER BY ... SKIP $offset LIMIT $limit`; without ORDER BY, pages can overlap or skip rows.\n\nCollections auto-create on first write, so there is no create-collection call. A write with no RETURN succeeds with zero rows — that is success, not failure. Requests are capped at 256 KiB, so batch bulk loads (~500 rows per call is a good start).\n\nQueries run against exactly ONE collection — collections never see each other's data, so `MATCH (n) RETURN count(n) AS c` counts that collection's nodes and nothing else. `database` and `collection` default to the server's configured graph scope; pass them to target another.\n\nHydraDB runs your Cypher verbatim and never rewrites it. Graph collections run on one of two engines, and HydraDB is moving them to the newer one. The shapes below give the same result on both. Outside them, a query can fail with a 400 on one engine (that changes nothing) and run with different results on the other.\n\nWRITES:\n  - Every node has a non-negative INTEGER `id`.\n  - Nodes, created or updated: `UNWIND $rows AS row MERGE (n {id: row.id}) SET n:Person, n.name = row.name` with `{\"rows\": [{\"id\": 1, \"name\": \"Ada\"}]}`. Set exactly one label, in SET, not in the MERGE pattern. Safe to re-run. Running it for an existing `id` with another label adds that label.\n  - One new node: `CREATE (:Person {id: 1, name: 'Ada'})`, only for an `id` that does not exist yet. An existing `id` fails on one engine and becomes a second node on the other.\n  - Edges, one or many: `UNWIND $edges AS e MATCH (a:Person {id: e.src}) MATCH (b:Person {id: e.dst}) MERGE (a)-[r:KNOWS {id: e.id}]->(b) SET r.since = e.since` with `{\"edges\": [{\"id\": 1, \"src\": 1, \"dst\": 2, \"since\": 2020}]}`. Give every edge a non-negative INTEGER `id`: a re-run then adds nothing. Write the nodes first: when an endpoint is missing, one engine fails the whole batch and the other skips that row.\n  - Updates on matched items: `MATCH (n:Person {id: 1}) SET n.age = 31`, `REMOVE n.age`, `SET n:Engineer`, or on an edge `MATCH (:Person {id: 1})-[r:KNOWS]->(:Person {id: 2}) SET r.since = 2021`.\n  - Deletes: `MATCH (n:Person {id: 3}) DETACH DELETE n`, many nodes with `UNWIND $rows AS row MATCH (n {id: row.id}) DETACH DELETE n`, one edge with `MATCH (:Person {id: 1})-[r:KNOWS]->(:Person {id: 2}) DELETE r`, many with `UNWIND $edges AS e MATCH (a {id: e.src})-[r:KNOWS]->(b {id: e.dst}) DELETE r`. Always DETACH DELETE a node.\n  Never write an edge together with its nodes, as in `CREATE (:Person {id: 1})-[:KNOWS]->(:Person {id: 2})`, `MERGE (a:Person {id: 1})-[:KNOWS]->(b:Person {id: 2})` or `UNWIND $edges AS e CREATE (a {id: e.src})-[:KNOWS]->(b {id: e.dst})`: one engine links the existing nodes, the other creates new nodes with the same `id`.\n  Fail with a 400 on the newer engine: a node without an INTEGER `id`, a label in a batch MERGE pattern, `MERGE` of a lone node, `CREATE ... RETURN ...`, several patterns in one CREATE, a MATCH then CREATE or MERGE outside an UNWIND, `SET n = $map`, `SET n += ...`, `FOREACH`, writes inside `CALL { ... }`, and UNWIND of plain values in a write (send row maps). Constraints and FULLTEXT or VECTOR indexes are refused on the newer engine.\n  INDEX THE KEY BEFORE A BULK LOAD: send `CREATE INDEX FOR (n:Person) ON (n.id)` once per label, before or after its first nodes. Both engines accept it (the newer one indexes every property itself and treats it as a no-op); a second run answers \"already indexed\", which is harmless. On the older engine, which most collections use today, every `MATCH (a:Person {id: e.src})` row without this index scans the whole collection: an edge batch then takes longer as the collection grows, and near 30,000 nodes a 2000-edge batch hits the 30 s write limit and writes nothing. With the index the same batch takes well under a second.\n  The node shape has no label in its MERGE, so the older engine cannot use the index there: each node batch still scans the collection. Keep node batches near 500 rows. For a large load where every node has exactly one label, `UNWIND $rows AS row MERGE (n:Person {id: row.id}) SET n.name = row.name` uses the index on the older engine; the newer engine refuses it with a 400 and writes nothing, and then the shape above is the one to use.\n\nREADS that work on both: MATCH with labels and properties, typed traversal in either direction, variable-length paths (`-[:KNOWS*1..3]->`), several types (`-[:KNOWS|MENTORS]->`), WHERE (also `IN`, `STARTS WITH`, `CONTAINS`, `IS NOT NULL`), OPTIONAL MATCH, WITH, DISTINCT, ORDER BY/SKIP/LIMIT, UNION, count/sum/avg/min/max/collect, CASE, coalesce, `type()`, `labels()`, `keys()`, `properties()`, toUpper, toLower, parameters, map and list literals, `CALL { WITH p ... }` subqueries, and UNWIND of plain values (`UNWIND $ids AS i MATCH (p:Person {id: i}) RETURN p.name AS name` with `{\"ids\": [1, 2]}`).\n  Has a relationship: `MATCH (p:Person)-[:KNOWS]->() RETURN DISTINCT p.name AS name`. Has none: `MATCH (p:Person) OPTIONAL MATCH (p)-[r:KNOWS]->() WITH p, count(r) AS k WHERE k = 0 RETURN p.name AS name`.\n  Return properties, not whole nodes or edges (`RETURN n.id AS id, n.name AS name`). On the older engine a returned node's `id`, an edge's endpoints and `id(n)` are internal numbers, not your `id`. `labels()` lists a node's labels in a different order on each engine.\n  Fail with a 400 on one engine: `EXISTS { ... }`, bare pattern predicates (`WHERE (p)-[:KNOWS]->()`), pattern comprehensions, `exists()`, `shortestPath`, `length()`, `nodes()`, `relationships()`, `startNode()`, `endNode()`, untyped relationships (`(a)--(b)`, `()-[r]->()`), UNWIND of maps in a read, and sum, avg or toString of `id`.\n\nRejected on both: procedure calls (`CALL db.*`, `CALL apoc.*`) and `LOAD CSV`. Pass data through `params`.\nDo NOT use `EXPLAIN` or `PROFILE`: the newer engine refuses them, and the older one RUNS the query, writes included.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100000,
+            "description": "The Cypher to run: a read (MATCH/RETURN, traversal, aggregation) or a write in the shapes this tool's description lists. Nodes carry an INTEGER `id` and go in through `UNWIND $rows AS row MERGE (n {id: row.id}) SET n:Label, ...`; edges carry an INTEGER `id` and go in through `UNWIND $edges AS e MATCH (a:Label {id: e.src}) MATCH (b:Label {id: e.dst}) MERGE (a)-[:TYPE {id: e.id}]->(b)`; both are safe to re-run. Then SET, REMOVE, DETACH DELETE and DELETE of a typed edge on matched items. Write data as $parameters, not as string-concatenated literals, and alias every returned expression (`RETURN n.name AS name`). Deletes are irreversible."
+          },
+          "params": {
+            "type": "object",
+            "additionalProperties": {},
+            "description": "Values referenced by $name in the query, as {name: value}. Always pass user data this way rather than building it into the query text: parameters are bound safely and keep query plans cacheable. Lists work too: `UNWIND $rows AS row` with {\"rows\": [...]} is the supported way to write many nodes or edges in one call. Every `id` must be an integer."
+          },
+          "database": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Graph database to run against. Defaults to the server's configured graph database. This is a DIFFERENT namespace from the memory/knowledge database — a query aimed at the wrong one reads an empty graph rather than failing."
+          },
+          "collection": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Graph collection to run against. Defaults to the server's configured graph collection. Each collection is an independent graph; a query sees exactly one and never another's data."
+          },
+          "max_rows": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000,
+            "description": "Maximum rows to show in the response (default: 100), in the text and in the structured rows. Caps what reaches the conversation, not what the query computes or the server sends: HydraDB returns every row, so to limit the work put `LIMIT` in the Cypher."
+          }
+        },
+        "required": [
+          "query"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "hydradb_graph_collections",
+      "description": "List the graph collections in a graph database. Each collection is an independent graph with its own nodes, relationships and schema.\n\nUse it to discover what exists before querying, or to confirm a write created the collection you expected. Collections auto-create on first write, so a name missing here has simply never been written to.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "database": {
+            "type": "string",
+            "description": "Graph database to run against. Defaults to the server's configured graph database. This is a DIFFERENT namespace from the memory/knowledge database — a query aimed at the wrong one reads an empty graph rather than failing."
+          }
+        },
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "hydradb_graph_admin",
+      "description": "Manage graph databases and collections. Pick one `action`:\n\n  \"create_database\"  — create a graph database. Ready immediately, no provisioning wait. Fails if the name already exists.\n  \"drop_collection\"  — drop ONE collection and all its data. Idempotent: dropping a collection that does not exist succeeds. The collection leaves the listing when the drop succeeds. A very large collection can need a retry: the call returns an error, and the next call resumes the drop. The storage is retained. Do not write to a collection while it is being dropped: a write that lands during the drop can survive it.\n  \"drop_database\"    — drop EVERY collection in the database, and the database itself if it was created as a graph database.\n\nThe two drops are IRREVERSIBLE and there is no trash. Confirm with the user before either, and never infer one from a vague instruction — \"clean up my graph\" authorises nothing until the user has seen hydradb_graph_collections output and named what should go.\n\nThere is no create-collection action: collections come into existence on their first write via hydradb_graph_query.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "create_database",
+              "drop_collection",
+              "drop_database"
+            ],
+            "description": "Which operation to perform: \"create_database\", \"drop_collection\", or \"drop_database\". The two drops are irreversible."
+          },
+          "database": {
+            "type": "string",
+            "description": "The graph database to create or drop, or the one containing the collection being dropped. Defaults to the server's configured graph database — pass it explicitly for any drop, so the target is stated rather than inherited."
+          },
+          "collection": {
+            "type": "string",
+            "description": "The collection to drop. Required for \"drop_collection\" and ignored otherwise."
+          }
+        },
+        "required": [
+          "action"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": true,
+        "openWorldHint": true
+      }
+    }
+  ],
+  "serverInfo": {
+    "name": "hydradb-mcp",
+    "version": "1.12.1"
+  },
+  "protocolVersion": null,
+  "instructions": "Hydra DB is the user's persistent memory across sessions. It holds two separate families: memory (facts, preferences, decisions, past conversations) and knowledge (ingested documents and sources). hydradb_query searches both together.\n\nWHEN TO USE IT\n\n- Before answering anything that could depend on the user's history, preferences, prior decisions, project details, or a document they have ingested, call hydradb_query FIRST — including when you are merely unsure. One query at the start of a task is cheap; answering from a blank slate costs the user a correction. Never ask the user to repeat something Hydra DB may already hold.\n- After the user states a preference, makes a decision, corrects you, or reveals a durable fact about themselves or their work, call hydradb_ingest to save it without being asked. Save the distilled fact, not the transcript: \"prefers pnpm over npm in every repo\", not \"user said maybe we should try pnpm\".\n- Never store secrets, credentials, one-off task chatter, or anything the user asked you not to keep.\n- When a query's results were wrong or missed something you later found — and when the user tells you the answer was wrong — call hydradb_feedback with that query's request_id. This is how retrieval gets measured against real traffic rather than a benchmark; a wrong answer nobody reports is a wrong answer that stays.\n- \"Remember this\" maps to hydradb_ingest, \"forget that\" to hydradb_delete, and \"what do you know about me\" to hydradb_query — do not answer that last one from the current conversation alone.\n\nTHE TOOLS\n\n- hydradb_query — semantic search across memory and knowledge, with knowledge-graph context. Your default read. Every result carries an id.\n- hydradb_ingest — write. Send one note, document, conversation, file, structured app batch, or up to 100 same-kind entries through 'items'.\n- hydradb_update — idempotent write. Merge metadata or replace the complete ACL of one existing item by id.\n- hydradb_list — the full inventory of ONE family. Use it for \"what do you have?\"; for \"what do you know about X\" use hydradb_query instead.\n- hydradb_inspect — the complete original content of one source you already have an id for.\n- hydradb_delete — irreversible removal of one item by id.\n- hydradb_status — whether an ingested source has finished indexing. Ingestion is asynchronous, so a query issued straight after a save can legitimately return nothing.\n- hydradb_relations — the knowledge-graph relations extracted from one item, or from a whole collection, page by page.\n- hydradb_subgraph — everything connected to one item you already have an id for: the rest of its thread, its replies, its parents and children, the items it links to. Reach for it when one result is not enough and you need what surrounds it.\n- hydradb_databases — which databases this connection can address, with the default marked. Every tool takes an optional `database`; call this before naming one, or when a call was refused because the user confined this connection to a single database.\n- hydradb_database_create — create a database with an optional metadata schema and embedding dimension, then poll hydradb_database_readiness.\n- hydradb_database_delete — irreversibly delete a database. It refuses this connection's default database.\n- hydradb_database_readiness — check whether database provisioning finished and ingestion can start.\n- hydradb_database_schema_inspect — read the metadata keys and types a database accepts.\n- hydradb_database_schema_update — add fields to a database's metadata schema. Fields cannot be removed or retyped.\n- hydradb_database_stats — read database-wide knowledge and memory row (chunk) counts.\n- hydradb_list_collections — the collections inside a database, with this connection's default marked. Call it before choosing a collection when the connection has no default.\n- hydradb_feedback — report whether a query's results were actually useful, using the request_id that query printed. Say what the right answer was (`ground_truth_answer`) or which sources held it (`ground_truth_source_ids`) when you know — that is machine-checkable and worth far more than prose. It records a signal; it never changes the query's result or the stored data.\n- hydradb_delete_collection — irreversible removal of one collection and everything in it. Confirm first. Take the name from hydradb_list_collections.\n\nCONNECTORS\n\n- hydradb_connector_provider_list — the connector providers HydraDB supports.\n- hydradb_connector_provider_inspect — one provider's setup guide and credential field schema. Never send credential values through MCP.\n- hydradb_connector_list — connected data sources visible to this connection.\n- hydradb_connector_inspect — one connector's configuration and lifecycle.\n- hydradb_connector_health — plain-language connector and resource sync health.\n- hydradb_connector_connect — secure dashboard link for connecting a provider. Never paste credentials into a tool.\n- hydradb_connector_reconnect — secure dashboard link for replacing a connector's credentials.\n- hydradb_connector_update — noncredential connector settings. This tool never accepts provider credentials.\n- hydradb_connector_delete — irreversible connector deletion. Confirm first.\n- hydradb_connector_sync — start a connector sync, then monitor it with hydradb_connector_health.\n- hydradb_connector_pause — pause connector syncing.\n- hydradb_connector_resume — resume connector syncing.\n- hydradb_connector_discover — resources available upstream in a connector's provider account.\n- hydradb_connector_resource_list — resources already added to a connector.\n- hydradb_connector_resource_add — add discovered resources with allowed destinations and start syncing them. Unlisted resources remain unchanged.\n- hydradb_connector_resource_update — replace one resource's access rule or ingestion instructions.\n- hydradb_connector_resource_delete — irreversible resource removal. Confirm first.\n\nIds flow between these: hydradb_query, hydradb_list and hydradb_subgraph emit them; hydradb_inspect, hydradb_update, hydradb_delete, hydradb_relations, hydradb_status and hydradb_subgraph accept them. A shown id that starts with a double quote is a JSON string: decode it before you pass it. Never invent one.\n\nCOLLECTIONS — WHO DECIDES THE SCOPE\n\nCollections partition each database by use case, and a call sees only the collection it names. This connection either has a default collection or it does not, and the two behave differently:\n\n- With a default: every call uses it unless you pass `collection`. An empty result can still mean the data lives in ANOTHER collection — hydradb_list_collections lists them.\n- Without a default (the user chose \"All collections\"): a search that names no collection covers every collection in the database, up to 10; past that it runs in the workspace default and says so. Narrow it when the question clearly belongs to one: call hydradb_list_collections once, choose the collection whose purpose matches, and pass `collection`, or `collections` on hydradb_query for several. For WRITES always pass `collection` explicitly, so data lands where you intend.\n\nNever guess a collection name you have not seen — list first, then name one.\n\nTHE GRAPH TOOLS (a separate product surface)\n\nHydra DB also runs property graphs the user models and owns end to end, queried in Cypher. These are NOT the same store as the memory and knowledge above, and nothing crosses between them: hydradb_query cannot see graph data, and hydradb_graph_query cannot see memories.\n\n- hydradb_graph_query — Cypher, reads and writes alike: traversal, paths, neighbourhoods, aggregation, CREATE/MERGE/SET/DELETE. It can destroy data, so confirm before running anything destructive the user did not ask for.\n- hydradb_graph_collections — which graphs exist in a graph database.\n- hydradb_graph_admin — create a graph database, drop a collection, drop a database. Irreversible; confirm first.\n\nChoose by the question, not the vocabulary: \"what has the user told me about X\" is hydradb_query; \"how is X connected to Y in my graph\" is hydradb_graph_query. If the user has written Cypher, or speaks of nodes, labels, relationships and traversals they themselves created, they mean the graph tools.\n\nWorking against an unfamiliar collection, discover its structure by querying it (`MATCH (n) UNWIND labels(n) AS l RETURN l, count(*) AS c ORDER BY l`) rather than guessing labels, which yields empty results that look like missing data.\n\nSHARED PARAMETERS\n\n- `database`: Database (tenant) to target for this request. Defaults to the database this connection was set up with. Pass explicitly to work in another of the user's databases; hydradb_databases lists them. A connection the user confined to one database refuses any other name.\n- `collection`: Collection (sub-tenant) to target. Defaults to the collection chosen for this connection, if any. When the connection has NO default collection, a write that names none goes to the workspace's own collection, so always name one on writes; a search that names none covers every collection (up to 10). hydradb_list_collections lists the options.\n- `acl`: Principals to answer as, for permission-aware search (RBAC). Each entry is an email, a `domain:<host>`, or a `group:<provider>:<id>`; results are limited to documents whose access list admits at least one of them. Omit it to search everything this API key can reach. An EMPTY list is treated exactly like omitting it, so it is not a way to ask for \"nobody\" — to restrict, name real principals. Pass the principals of the end user you are answering for; a principal the deployment does not recognise fails closed, matching only documents that carry no access list of their own. This scopes results, it does not authenticate anyone: whoever holds the key can name any principal.\n\nAll tools require HYDRADB_API_KEY. HYDRADB_DATABASE sets the default database; on the hosted server the X-HydraDB-Database header does, and without it pass `database` on each call. While the org has no connector, the tool list shows only the connector tools that start one; set HYDRADB_MCP_CONNECTOR_TOOLS=1 to always list all of them. The graph tools additionally read HYDRADB_GRAPH_DATABASE and HYDRADB_GRAPH_COLLECTION for their default scope, and can be disabled with HYDRADB_MCP_GRAPH_TOOLS=0. The database management tools (create, delete, readiness, stats and the two metadata schema tools) can be disabled with HYDRADB_MCP_DATABASE_TOOLS=0; hydradb_databases stays.",
+  "durationMs": 8696,
+  "stderr": ""
+}
